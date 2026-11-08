@@ -3,7 +3,7 @@
 # with the drawing code: when a commit touches it, redraw and stage the image.
 # Enable once per clone: git config core.hooksPath .githooks
 
-if git diff --cached --name-only | grep -qE '^(hooks/|scripts/preview\.ts$)'; then
+if git diff --cached --name-only | grep -qE '^(hooks/|scripts/preview\.ts$|assets/dog/)'; then
   bun scripts/preview.ts || exit 1
-  git add docs/preview.png
+  git add docs/preview.png docs/mascot.png
 fi
