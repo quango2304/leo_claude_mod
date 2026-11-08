@@ -24,13 +24,10 @@ plugin({
 const { activeLabel, agentsLabel } = await import('../hooks/features/activity')
 const { cacheMeter, costColor, costLabel, usageMeters } = await import('../hooks/features/usage')
 const { meterAlt, meterSize, PLACEHOLDER_METERS, summarySize, summaryText, svgMeter, svgSummary } = await import('../hooks/meters')
-const { FRAMES, MASCOT_HEIGHT, MASCOT_WIDTH, MOOD_LABEL, svgMascot } = await import('../hooks/mascot')
 type Meter = import('../hooks/meters').Meter
-type Mood = import('../types').Mood
 
 const ROOT = join(import.meta.dir, '..')
 const OUT = join(ROOT, 'docs', 'preview.png')
-const MASCOT_OUT = join(ROOT, 'docs', 'mascot.png')
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -39,14 +36,13 @@ const HOUR = 60 * MINUTE
 const now = new Date(2026, 9, 2, 13, 0).getTime()
 const at = (date: Date) => date.toISOString()
 
-type Line = { mood: Mood; cost: number; activeMs: number; agents: number; meters: Meter[] }
+type Line = { cost: number; activeMs: number; agents: number; meters: Meter[] }
 
 const LINES: Line[] = [
   // A new session, before its first response.
-  { mood: 'idle', cost: 0, activeMs: 0, agents: 0, meters: PLACEHOLDER_METERS },
+  { cost: 0, activeMs: 0, agents: 0, meters: PLACEHOLDER_METERS },
   // Mid-session.
   {
-    mood: 'working',
     cost: 0.13,
     activeMs: 12 * MINUTE,
     agents: 0,
@@ -60,7 +56,6 @@ const LINES: Line[] = [
   },
   // Near the limits, the cache gone cold, subagents running.
   {
-    mood: 'done',
     cost: 64.2,
     activeMs: 75 * MINUTE,
     agents: 2,
@@ -93,57 +88,41 @@ function band(line: Line, background: string) {
   const summary = { cost: costLabel(line.cost), costColor: costColor(line.cost), active: activeLabel(line.activeMs), agents: agentsLabel(line.agents) }
   const meters = line.meters.map(m => img(svgMeter(m), meterAlt(m), meterSize(m))).join('')
 
-  const dog = img(svgMascot(line.mood, 0), `Mascot, ${MOOD_LABEL[line.mood]}`, { width: MASCOT_WIDTH, height: MASCOT_HEIGHT })
-
-  return `<div class="band" style="background:${background}"><div class="summary">${dog}${img(svgSummary(summary), summaryText(summary), summarySize(summary))}</div><div class="meters">${meters}</div></div>`
+  return `<div class="band" style="background:${background}">${img(svgSummary(summary), summaryText(summary), summarySize(summary))}<div class="meters">${meters}</div></div>`
 }
 
-const BAND_HEIGHT = Math.max(meterSize(PLACEHOLDER_METERS[0]!).height, MASCOT_HEIGHT) + 20
+const BAND_HEIGHT = meterSize(PLACEHOLDER_METERS[0]!).height + 20
 const GAP = 10
 const PADDING = 16
-const WIDTH = 740
+const WIDTH = 700
 const height = PADDING * 2 + THEMES.length * LINES.length * (BAND_HEIGHT + GAP) - GAP
 
 const html =
   `<!doctype html><meta charset="utf-8"><style>` +
   `body{margin:0;padding:${PADDING}px;background:#111;font:13px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;font-variant-numeric:tabular-nums}` +
   `.band{box-sizing:border-box;height:${BAND_HEIGHT}px;display:flex;justify-content:space-between;align-items:center;gap:24px;padding:0 16px;border-radius:12px;margin-bottom:${GAP}px}` +
-  `.summary{display:flex;align-items:center;gap:8px}.meters{display:flex;gap:14px}img{display:block}` +
+  `.meters{display:flex;gap:14px}img{display:block}` +
   `</style>` +
   THEMES.map(t => LINES.map(l => band(l, t.background)).join('')).join('')
 
 const dir = mkdtempSync(join(tmpdir(), 'leo-mods-preview-'))
+const page = join(dir, 'preview.html')
+await Bun.write(page, html)
 
-function shoot(markup: string, out: string, width: number, pageHeight: number) {
-  const page = join(dir, `${Math.random().toString(36).slice(2)}.html`)
-  Bun.write(page, markup)
-
-  return Bun.spawnSync([CHROME, '--headless', '--hide-scrollbars', '--force-device-scale-factor=2', `--window-size=${width},${pageHeight}`, `--screenshot=${out}`, `file://${page}`])
-}
-
-// The dog's moods, every frame of each, at the size it has on the line.
-const MOODS = Object.keys(FRAMES) as Mood[]
-const longest = Math.max(...MOODS.map(m => FRAMES[m].length))
-const CELL_GAP = 6
-const sheet =
-  `<!doctype html><meta charset="utf-8"><style>` +
-  `body{margin:0;padding:12px;background:#111;font:11px -apple-system,system-ui,sans-serif;color:#aaa}` +
-  `.row{display:flex;align-items:center;gap:${CELL_GAP}px;border-radius:8px;padding:6px 10px;margin-bottom:6px}.label{width:64px}img{display:block}` +
-  `</style>` +
-  THEMES.map(t => MOODS.map(m => `<div class="row" style="background:${t.background}"><span class="label">${m}</span>${FRAMES[m].map((_, i) => img(svgMascot(m, i), `${m} ${i}`, { width: MASCOT_WIDTH, height: MASCOT_HEIGHT })).join('')}</div>`).join('')).join('')
-
-const sheetWidth = 24 + 20 + 64 + longest * (MASCOT_WIDTH + CELL_GAP)
-const sheetHeight = 24 + THEMES.length * MOODS.length * (MASCOT_HEIGHT + 12 + 6)
-
-const chrome = shoot(html, OUT, WIDTH, height)
-const chromeMascot = shoot(sheet, MASCOT_OUT, sheetWidth, sheetHeight)
+const chrome = Bun.spawnSync([
+  CHROME,
+  '--headless',
+  '--hide-scrollbars',
+  '--force-device-scale-factor=2',
+  `--window-size=${WIDTH},${height}`,
+  `--screenshot=${OUT}`,
+  `file://${page}`,
+])
 rmSync(dir, { recursive: true, force: true })
 
-for (const run of [chrome, chromeMascot]) {
-  if (!run.success) {
-    console.error(`Chrome failed (${CHROME}):\n${run.stderr.toString()}`)
-    process.exit(1)
-  }
+if (!chrome.success) {
+  console.error(`Chrome failed (${CHROME}):\n${chrome.stderr.toString()}`)
+  process.exit(1)
 }
 
-console.log(`wrote ${OUT}\nwrote ${MASCOT_OUT}`)
+console.log(`wrote ${OUT}`)
