@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, On, SessionUsage, Timer } from 'claude-code'
+import type { EngineInterface, On, SessionContextUsage, SessionUsage, Timer } from 'claude-code'
 
 import type { Limit, Percent, Usd } from '../../types'
 import type { Meter } from '../meters'
@@ -188,8 +188,43 @@ async function loadCache($: EngineInterface) {
   }
 }
 
+// How full the context is, against the window auto-compaction runs in: the
+// smaller compaction window when one is set (CLAUDE_CODE_AUTO_COMPACT_WINDOW,
+// the autoCompactWindow setting), else the model's own window. The engine's
+// context.percent is always against the model's window, so with a 1M model
+// compacting at 400K it read 28% when /context showed 91%. The breakdown is
+// what /context measures, so the meter reads the same number it does.
+// Empty until the live window's first response, as the engine's figure is, so
+// a fresh or just-compacted session keeps its placeholder.
+export function contextFill(context: SessionContextUsage): Percent {
+  const breakdown = context.breakdown
+
+  if (context.tokens === undefined) {
+    return null
+  }
+
+  if (breakdown !== undefined && breakdown.rawMaxTokens > 0) {
+    return Math.min(100, breakdown.percentage)
+  }
+
+  return context.percent ?? null
+}
+
+// The breakdown costs no request ('summary' estimates locally); without a
+// session bound it comes back absent and the meter falls back to the engine's
+// percentage.
+async function readContextFill($: EngineInterface, fallback: SessionContextUsage): Promise<Percent> {
+  try {
+    const usage = await $.session.usage({ breakdown: 'summary' })
+
+    return contextFill(usage.context)
+  } catch {
+    return contextFill(fallback)
+  }
+}
+
 async function store($: EngineInterface, usage: Omit<SessionUsage, 'startedAt'>) {
-  const percent = usage.context.percent ?? null
+  const percent = await readContextFill($, usage.context)
   const windows: Limit[] = usage.rateLimits.map(w => ({ ...w }))
   const total = usage.cost?.usd ?? null
 

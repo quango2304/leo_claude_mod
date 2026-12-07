@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { resetTimeLabel, usageMeters } from '../hooks/features/usage'
+import { contextFill, resetTimeLabel, usageMeters } from '../hooks/features/usage'
 
 // The weekly window shows when it resets, in local time; the 5-hour one
 // keeps its countdown.
@@ -19,4 +19,16 @@ test('the weekly window shows its reset day and time', async () => {
     { name: '5h', percent: 23, detail: '1h20m' },
     { name: 'week', percent: 12, detail: 'Sat 9:00 PM' },
   ])
+})
+
+// The context meter measures against the auto-compaction window, as /context
+// does, not the model's whole window.
+test('the context meter reads against the auto-compact window', async () => {
+  const breakdown = { rawMaxTokens: 400_000, maxTokens: 400_000, totalTokens: 362_500, percentage: 91, autocompactSource: 'settings' }
+
+  expect(contextFill({ tokens: 280_000, window: 1_000_000, percent: 28, breakdown } as never)).toBe(91)
+  expect(contextFill({ tokens: 280_000, window: 1_000_000, percent: 28, breakdown: { ...breakdown, percentage: 104 } } as never)).toBe(100)
+  expect(contextFill({ tokens: 280_000, window: 1_000_000, percent: 28 })).toBe(28)
+  expect(contextFill({ window: 1_000_000 })).toBe(null)
+  expect(contextFill({ window: 1_000_000, breakdown } as never)).toBe(null)
 })
