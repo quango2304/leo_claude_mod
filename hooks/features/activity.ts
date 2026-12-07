@@ -1,24 +1,15 @@
 import { atom, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
+import { refreshGit } from './git'
 import { noteTurnEnd } from './mascot'
 
-// What the session is doing: active time (the main loop's turn durations,
-// summed) and how many subagents are running. One feature, because both
-// need turn.complete and the engine takes one hook per event per plugin.
-const activeMs = atom({ plugin: 'leo-mods', key: 'activeMs' } as const, 0)
+// What the session is doing: how many subagents are running.
 const runningAgents = atom({ plugin: 'leo-mods', key: 'runningAgents' } as const, 0)
 
 const POLL_MS = 2000
 
 let poller: Timer | null = null
-
-// "active 0m", "active 12m", "active 1h 05m".
-export function activeLabel(ms: number) {
-  const minutes = Math.floor(ms / 60_000)
-
-  return minutes < 60 ? `active ${minutes}m` : `active ${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
-}
 
 // "2 agents", or null when none are running.
 export function agentsLabel(running: number) {
@@ -55,13 +46,13 @@ export function registerActivity(on: On) {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
 
-    if (e.agentId === undefined) {
-      const ms = e.durationMs
-      await update($, activeMs, total => total + ms)
-    }
-
     noteTurnEnd(await $.clock.now(), e)
     await refreshAgents($)
+
+    // A turn may have switched branch or moved the session into a worktree.
+    if (e.agentId === undefined) {
+      await refreshGit($)
+    }
 
     return result
   })

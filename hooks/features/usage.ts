@@ -3,6 +3,7 @@ import type { EngineInterface, On, SessionContextUsage, SessionUsage, Timer } fr
 
 import type { Limit, Percent, Usd } from '../../types'
 import type { Meter } from '../meters'
+import { refreshGit } from './git'
 import { noteTurnStart } from './mascot'
 
 // Everything $.session.usage() reports (context fill, rate-limit windows,
@@ -240,6 +241,7 @@ export function registerUsage(on: On) {
     await tickClock($)
     await loadCache($)
     await tickCache($)
+    await refreshGit($)
 
     return result
   })

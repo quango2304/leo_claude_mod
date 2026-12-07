@@ -21,7 +21,7 @@ plugin({
   },
 })
 
-const { activeLabel, agentsLabel } = await import('../hooks/features/activity')
+const { agentsLabel } = await import('../hooks/features/activity')
 const { cacheMeter, costColor, costLabel, usageMeters } = await import('../hooks/features/usage')
 const { meterAlt, meterSize, PLACEHOLDER_METERS, summarySize, summaryText, svgMeter, svgSummary } = await import('../hooks/meters')
 type Meter = import('../hooks/meters').Meter
@@ -36,16 +36,17 @@ const HOUR = 60 * MINUTE
 const now = new Date(2026, 9, 2, 13, 0).getTime()
 const at = (date: Date) => date.toISOString()
 
-type Line = { cost: number; activeMs: number; agents: number; meters: Meter[] }
+type Line = { cost: number; agents: number; branch: string; worktree: boolean; meters: Meter[] }
 
 const LINES: Line[] = [
   // A new session, before its first response.
-  { cost: 0, activeMs: 0, agents: 0, meters: PLACEHOLDER_METERS },
+  { cost: 0, agents: 0, branch: 'main', worktree: false, meters: PLACEHOLDER_METERS },
   // Mid-session.
   {
     cost: 0.13,
-    activeMs: 12 * MINUTE,
     agents: 0,
+    branch: 'main',
+    worktree: false,
     meters: [
       cacheMeter(42 * MINUTE, HOUR)!,
       ...usageMeters(42, [
@@ -54,11 +55,12 @@ const LINES: Line[] = [
       ], now),
     ],
   },
-  // Near the limits, the cache gone cold, subagents running.
+  // Near the limits, the cache gone cold, subagents running, in a worktree.
   {
     cost: 64.2,
-    activeMs: 75 * MINUTE,
     agents: 2,
+    branch: 'feat/login-flow',
+    worktree: true,
     meters: [
       cacheMeter(0, HOUR)!,
       ...usageMeters(85, [
@@ -85,7 +87,7 @@ function img(source: string, alt: string, size: { width: number; height: number 
 // The band as register.tsx lays it out: the summary at the left, the meters
 // at the right.
 function band(line: Line, background: string) {
-  const summary = { cost: costLabel(line.cost), costColor: costColor(line.cost), active: activeLabel(line.activeMs), agents: agentsLabel(line.agents) }
+  const summary = { cost: costLabel(line.cost), costColor: costColor(line.cost), agents: agentsLabel(line.agents), branch: line.branch, worktree: line.worktree }
   const meters = line.meters.map(m => img(svgMeter(m), meterAlt(m), meterSize(m))).join('')
 
   return `<div class="band" style="background:${background}">${img(svgSummary(summary), summaryText(summary), summarySize(summary))}<div class="meters">${meters}</div></div>`

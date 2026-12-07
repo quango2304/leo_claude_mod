@@ -4,21 +4,21 @@ Leo's personal mods for Claude Code (terminal and the desktop app's Code tab), p
 
 ## Features
 
-One clean line of live session info. In the desktop app it sits above the prompt: the cost over the active time at the left, and a bar for each meter at the right, its name over it in its color and the number inside. Here it is before the first response, mid-session and near the limits, in the dark and light themes:
+One clean line of live session info. In the desktop app it sits above the prompt: the git branch over the cost at the left, and a bar for each meter at the right, its name over it in its color and the number inside. Here it is before the first response, mid-session and near the limits in a worktree, in the dark and light themes:
 
 ![The usage line in the desktop app](docs/preview.png)
 
 In the terminal it's one footer label, with text bars:
 
 ```
-active 12m · 2 agents · cache ▰▰▰▰▱ 42m · context ▰▰▱▱▱ 42% · 5h ▰▱▱▱▱ 23% 1h20m · week ▱▱▱▱▱ 12% Sat 9:00 PM · $0.13
+⎇ main · 2 agents · cache ▰▰▰▰▱ 42m · context ▰▰▱▱▱ 42% · 5h ▰▱▱▱▱ 23% 1h20m · week ▱▱▱▱▱ 12% Sat 9:00 PM · $0.13
 ```
 
 The desktop app doesn't draw a mod's footer labels, so there the line goes above the prompt instead.
 
 | Part | What it shows | File |
 | --- | --- | --- |
-| `active 12m` | Time Claude has spent working this session: the main conversation's turn durations added up (not time since the session opened), in whole minutes. Counted from when the plugin loads, which is the session start in a new session. | `hooks/features/activity.ts` |
+| `⎇ main` | The git branch of the session's directory (the short commit on a detached HEAD), cut with `…` past 32 characters. In a linked worktree (`git worktree add`, as Claude's worktree sessions use) it turns orange with a `worktree` tag on the desktop, `(worktree)` in the terminal. Hidden outside a git repository. Read when the session starts, after each turn, and every 10 seconds, so a checkout made in another terminal shows up too. | `hooks/features/git.ts` |
 | `2 agents` | Subagents running right now; hidden when none are. | `hooks/features/activity.ts` |
 | `cache` | How long the prompt cache stays warm: a bar that drains (green, then amber under 40% left, red under 15%) and the minutes left, or a red `cold` once it expired. | `hooks/features/usage.ts` |
 | `context` | How full the context window is, measured like `/context`: against the auto-compact window when one is set (`CLAUDE_CODE_AUTO_COMPACT_WINDOW` or the `autoCompactWindow` setting), else the model's whole window. Near 100%, the conversation gets compacted. | `hooks/features/usage.ts` |
@@ -27,9 +27,9 @@ The desktop app doesn't draw a mod's footer labels, so there the line goes above
 
 Each bar has its own color (context blue, 5h violet, week teal), then turns amber from 50% and red from 80% (`hooks/meters.ts`).
 
-Usage numbers are read when the session starts and updated after each turn; the 5-hour countdown ticks every minute. Numbers keep a fixed width (`05%`, `07m`, `1h20m`, `$0.00`) so the line doesn't shift. Until the first response, a new session shows the line with empty bars and zeros (`00m`, `00%`, `0h00m`, `--- -:-- --`, `$0.00`, `active 0m`).
+Usage numbers are read when the session starts and updated after each turn; the 5-hour countdown ticks every minute. Numbers keep a fixed width (`05%`, `07m`, `1h20m`, `$0.00`) so the line doesn't shift. Until the first response, a new session shows the line with empty bars and zeros (`00m`, `00%`, `0h00m`, `--- -:-- --`, `$0.00`).
 
-**How the cache countdown works.** Each response from the main conversation restarts the prompt cache's timer, and the bar stays full while a turn runs. The TTL follows Claude Code's own rule: `CLAUDE_CODE_PROMPT_CACHE_TTL`, then the `promptCacheTtl` setting, then **1 hour** on a Claude subscription within its usage limits and **5 minutes** on an API key, Bedrock or Vertex. The countdown keeps running while the session sits idle (re-checked every 15 seconds against the clock, so it's right after the Mac wakes too), and the last-refresh time is saved per session, so a restarted or resumed session picks it back up. It's an estimate from the client side: the API doesn't report when an entry expires. Active time updates when each turn ends. The agent count refreshes when a subagent starts and when a turn ends, and every 2 seconds while any are running.
+**How the cache countdown works.** Each response from the main conversation restarts the prompt cache's timer, and the bar stays full while a turn runs. The TTL follows Claude Code's own rule: `CLAUDE_CODE_PROMPT_CACHE_TTL`, then the `promptCacheTtl` setting, then **1 hour** on a Claude subscription within its usage limits and **5 minutes** on an API key, Bedrock or Vertex. The countdown keeps running while the session sits idle (re-checked every 15 seconds against the clock, so it's right after the Mac wakes too), and the last-refresh time is saved per session, so a restarted or resumed session picks it back up. It's an estimate from the client side: the API doesn't report when an entry expires. The agent count refreshes when a subagent starts and when a turn ends, and every 2 seconds while any are running.
 
 The cost is the same estimate `/cost` shows, priced at API list rates. On a Pro/Max subscription it is not what you pay.
 
@@ -100,7 +100,8 @@ leo_claude_mod/
 │   ├── meters.ts                draws a percentage as a bar (SVG on desktop, ▰▱ in the terminal)
 │   └── features/
 │       ├── usage.ts             cache countdown, context %, usage limits and resets, cost, alerts
-│       └── activity.ts          active time, running subagents
+│       ├── git.ts               current branch, worktree or not
+│       └── activity.ts          running subagents
 ├── docs/preview.png             the picture above, drawn by scripts/preview.ts
 ├── scripts/preview.ts           draws docs/preview.png from the plugin's own code (bun scripts/preview.ts)
 ├── tests/                       plugin tests (claude plugin test .)
