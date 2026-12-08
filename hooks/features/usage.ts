@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, SessionContextUsage, SessionUsage, Timer } from 'claude-code'
 
-import type { ContextDetail, Limit, Percent, Usd } from '../../types'
+import type { ContextDetail, Limit, McpServer, Percent, Usd } from '../../types'
 import type { Meter } from '../meters'
 import { registerDetailsCommand } from './details'
 import { refreshGit } from './git'
@@ -224,12 +224,29 @@ export function contextDetailOf(context: SessionContextUsage): ContextDetail {
   }
 
   if (breakdown === undefined || breakdown.rawMaxTokens <= 0) {
-    return { tokens: context.tokens, window: context.window, categories: [] }
+    return { tokens: context.tokens, window: context.window, categories: [], mcp: [] }
   }
 
   const categories = breakdown.categories.filter(c => !c.isDeferred && c.tokens > 0).map(c => ({ name: c.name, tokens: c.tokens, color: c.color }))
 
-  return { tokens: breakdown.totalTokens, window: breakdown.maxTokens, categories }
+  return { tokens: breakdown.totalTokens, window: breakdown.maxTokens, categories, mcp: mcpServers(breakdown.mcpTools ?? []) }
+}
+
+// The MCP servers the context carries tools of, from /context's tool rows:
+// every connected server lists its tools there, loaded or deferred. Most
+// tools first.
+export function mcpServers(tools: readonly { serverName: string; tokens: number; isLoaded: boolean }[]): McpServer[] {
+  const byName = new Map<string, McpServer>()
+
+  for (const tool of tools) {
+    const server = byName.get(tool.serverName) ?? { name: tool.serverName, tools: 0, loaded: 0, tokens: 0 }
+    server.tools += 1
+    server.loaded += tool.isLoaded ? 1 : 0
+    server.tokens += tool.tokens
+    byName.set(tool.serverName, server)
+  }
+
+  return [...byName.values()].sort((a, b) => b.tools - a.tools || a.name.localeCompare(b.name))
 }
 
 // The breakdown costs no request ('summary' estimates locally); without a

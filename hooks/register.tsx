@@ -1,8 +1,8 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { ContextDetail, Git, Limit, Mood, Percent, Usd } from '../types'
-import { cacheText, limitResetText, tokensLabel } from './details'
+import type { AgentRow, ContextDetail, Git, Limit, Mood, Percent, Usd } from '../types'
+import { agentStatusText, modelLabel, tokensLabel } from './details'
 import { agentsLabel, registerActivity } from './features/activity'
 import { DETAILS_PANE, openDetails, registerDetails } from './features/details'
 import { branchLabel } from './features/git'
@@ -24,10 +24,12 @@ const mascotFrame = atom({ plugin: 'leo-mods', key: 'mascotFrame' } as const, 0)
 const nowMs = atom({ plugin: 'leo-mods', key: 'nowMs' } as const, 0)
 const git = atom({ plugin: 'leo-mods', key: 'git' } as const, null as Git)
 const contextDetail = atom({ plugin: 'leo-mods', key: 'contextDetail' } as const, null as ContextDetail)
-const cacheAt = atom({ plugin: 'leo-mods', key: 'cacheAt' } as const, null as number | null)
+const agents = atom({ plugin: 'leo-mods', key: 'agents' } as const, [] as AgentRow[])
 
 // The details pane's bars, wider than the line's.
 const PANE_BAR_PX = 300
+// The Client over the dog that catches a click on her.
+const DOG_HIT = 'dog-hit'
 
 // What the line shows: the summary (git branch, cost, agents) and
 // the meters (cache, context, 5h, week).
@@ -96,23 +98,24 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Box, Button, Svg } = $.ui.resolve(e)
+    const { Box, Client, Svg } = $.ui.resolve(e)
     const { summary } = line
     const mood = await read($, mascotMood)
     const frame = await read($, mascotFrame)
     const size = summarySize(summary)
 
     return (
-      // Keyed, so hovering anywhere on the line reveals its Details button.
-      <Box key="leo-line" justifyContent="space-between" alignItems="center" gap={3}>
+      <Box justifyContent="space-between" alignItems="center" gap={3}>
         <Box alignItems="center" gap={2}>
-          <Svg source={svgMascot(mood, frame)} alt={`Mascot, ${MOOD_LABEL[mood]}`} width={MASCOT_WIDTH} height={MASCOT_HEIGHT} />
-          <Svg source={svgSummary(summary)} alt={summaryText(summary)} width={size.width} height={size.height} />
-          <Box display="none" hover={{ display: 'flex' }}>
-            <Button key="details" plain dimColor onPress={() => openDetails($)}>
-              Details
-            </Button>
+          {/* Clicking the dog opens the details pane: a see-through Client
+              (dogHit.tsx) over her catches the click, as an Svg takes none. */}
+          <Box position="relative">
+            <Svg source={svgMascot(mood, frame)} alt={`Mascot, ${MOOD_LABEL[mood]}`} width={MASCOT_WIDTH} height={MASCOT_HEIGHT} />
+            <Box position="absolute" top={0} left={0} width="100%" height="100%">
+              <Client key={DOG_HIT} module="./dogHit.tsx" width="100%" height="100%" />
+            </Box>
           </Box>
+          <Svg source={svgSummary(summary)} alt={summaryText(summary)} width={size.width} height={size.height} />
         </Box>
         <Box alignItems="center" gap={2} flexShrink={0}>
           {line.meters.map(m => (
@@ -122,43 +125,49 @@ export const register: Register = on => {
       </Box>
     )
   })
-  // The details pane: each number of the line spelled out, with what's behind
-  // it. SVG bars on the desktop, text bars in the terminal.
+
+  on('ui.message', async ($, e, next) => {
+    if (e.element === DOG_HIT) {
+      await openDetails($)
+    }
+
+    return next(e)
+  })
+
+  // The details pane: what the line doesn't show. The context by category
+  // (an SVG bar on the desktop, a text bar in the terminal), the agents with
+  // their model and what they're doing, and the MCP servers connected.
   on('ui.render', { component: 'Pane', requestId: DETAILS_PANE }, async ($, e) => {
     const elements = $.ui.resolve(e)
     const { Box, Text } = elements
     const Svg = 'Svg' in elements ? elements.Svg : null
     const now = await read($, nowMs)
     const detail = await read($, contextDetail)
-    const windows = await read($, limits)
-    const repo = await read($, git)
-    const cost = (await read($, costUsd)) ?? 0
-    const agents = agentsLabel(await read($, runningAgents))
-    const cache = cacheText(await read($, cacheAt), await read($, cacheTtlMs), await read($, cacheLeftMs))
+    const rows = await read($, agents)
+    const percent = await read($, contextPercent)
 
-    const bar = (m: Meter) =>
-      Svg === null ? (
-        <Text key={m.name}>{[m.name.padEnd(8), textMeter(m.percent), meterText(m), m.detail].filter(Boolean).join(' ')}</Text>
-      ) : (
-        <Svg key={m.name} source={svgMeter(m, PANE_BAR_PX)} alt={meterAlt(m)} width={PANE_BAR_PX} height={meterSize(m).height} />
-      )
-    const section = (title: string, ...rows: unknown[]) => (
+    const section = (title: string, ...body: unknown[]) => (
       <Box key={title} flexDirection="column" marginBottom={1}>
         <Text bold>{title}</Text>
-        {rows as never}
+        {body as never}
       </Box>
     )
-    const limitBars = usageMeters(null, windows, now).map((m, i) => ({ ...m, detail: limitResetText(windows[i]!, now) }))
+    const contextBar = (d: NonNullable<ContextDetail>) => {
+      const meter: Meter = { name: 'context', percent: percent ?? (d.tokens / d.window) * 100, detail: `${tokensLabel(d.tokens)} / ${tokensLabel(d.window)} tokens` }
+
+      return Svg === null ? (
+        <Text key="bar">{[textMeter(meter.percent), meterText(meter), meter.detail].join(' ')}</Text>
+      ) : (
+        <Svg key="bar" source={svgMeter(meter, PANE_BAR_PX)} alt={meterAlt(meter)} width={PANE_BAR_PX} height={meterSize(meter).height} />
+      )
+    }
+    const statusColor = (status: string) => (status === 'running' ? 'success' : status === 'failed' || status === 'killed' ? 'error' : status === 'waiting' ? 'warning' : 'inactive')
 
     return (
       <Box flexDirection="column">
         {section(
           'Context',
-          detail === null ? (
-            <Text dimColor>No response yet.</Text>
-          ) : (
-            bar({ name: 'context', percent: (await read($, contextPercent)) ?? (detail.tokens / detail.window) * 100, detail: `${tokensLabel(detail.tokens)} / ${tokensLabel(detail.window)} tokens` })
-          ),
+          detail === null ? <Text dimColor>No response yet.</Text> : contextBar(detail),
           ...(detail?.categories ?? []).map(c => (
             <Box key={c.name} gap={1}>
               <Text color={c.color}>■</Text>
@@ -167,21 +176,40 @@ export const register: Register = on => {
             </Box>
           )),
         )}
-        {section('Usage limits', ...(limitBars.length === 0 ? [<Text dimColor>None: not on a subscription.</Text>] : limitBars.map(bar)))}
-        {section('Prompt cache', <Text>{cache}</Text>)}
         {section(
-          'Cost',
-          <Text>
-            <Text bold color={costColor(cost)}>{costLabel(cost)}</Text> at API list prices
-          </Text>,
+          'Agents',
+          ...(rows.length === 0
+            ? [<Text dimColor>None in this session yet.</Text>]
+            : rows.map(a => (
+                <Box key={a.id} flexDirection="column">
+                  <Box gap={1}>
+                    <Text color={statusColor(a.status)}>●</Text>
+                    <Text bold>{a.type}</Text>
+                    {modelLabel(a.model) !== null && <Text dimColor>{modelLabel(a.model)}</Text>}
+                    <Text dimColor>· {agentStatusText(a.status, a.startTime, now)}</Text>
+                    {a.tokens > 0 && <Text dimColor>· {tokensLabel(a.tokens)} tokens</Text>}
+                  </Box>
+                  <Text wrap="truncate" maxLines={2}>  {a.doing}</Text>
+                </Box>
+              ))),
         )}
-        {repo !== null &&
-          section(
-            'Git',
-            <Text color={repo.worktree ? '#fb923c' : undefined}>{branchText({ branch: repo.branch, worktree: repo.worktree })}</Text>,
-            <Text dimColor>{repo.root}</Text>,
-          )}
-        {agents !== null && section('Agents', <Text>{agents} running</Text>)}
+        {section(
+          'MCP servers',
+          ...(detail === null
+            ? [<Text dimColor>Known after the first response.</Text>]
+            : detail.mcp.length === 0
+              ? [<Text dimColor>None connected.</Text>]
+              : detail.mcp.map(m => (
+                  <Box key={m.name} gap={1}>
+                    <Text color="success">●</Text>
+                    <Text>{m.name}</Text>
+                    <Text dimColor>
+                      {m.tools} {m.tools === 1 ? 'tool' : 'tools'}
+                      {m.loaded < m.tools ? ` (${m.loaded} loaded)` : ''} · {tokensLabel(m.tokens)}
+                    </Text>
+                  </Box>
+                ))),
+        )}
       </Box>
     )
   })

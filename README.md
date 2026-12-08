@@ -27,7 +27,7 @@ The desktop app doesn't draw a mod's footer labels, so there the line goes above
 
 Each bar has its own color (context blue, 5h violet, week teal), then turns amber from 50% and red from 80% (`hooks/meters.ts`).
 
-**Details pane.** Hover the line in the desktop app and click **Details**, or run `/session-details` anywhere, for the line spelled out in a pane: the context by category (the rows `/context` lists), each usage limit with its exact reset time, when the prompt cache goes cold, the cost, the branch with its folder, and the running agents. It follows the session live (`hooks/features/details.ts`, `hooks/details.ts`).
+**Details pane.** Click the dog in the desktop app, or run `/session-details` anywhere, for what the line doesn't show: the context by category (the rows `/context` lists), the session's agents (type, model, what each is doing, how long it has run, its tokens), and the MCP servers connected (their tools, how many are loaded, their schemas' tokens). It follows the session live (`hooks/features/details.ts`, `hooks/details.ts`; the click lands on a see-through `Client` over the dog, `hooks/dogHit.tsx`, since an SVG takes no presses).
 
 **The dog.** On the desktop a pixel dog sits at the line's left and follows the session as it reports itself (`session.state`): she listens while you type, looks up at you with a `?` while Claude waits on your answer (a permission prompt, a question), works while the session is busy (a turn or a background agent), cheers for a moment when a turn ends with an answer, and dozes otherwise (`hooks/features/mascot.ts`, `hooks/mascot.ts`).
 
@@ -102,6 +102,8 @@ leo_claude_mod/
 │   ├── hooks.json               points to register.tsx
 │   ├── register.tsx             wires up the features and draws their labels
 │   ├── meters.ts                draws a percentage as a bar (SVG on desktop, ▰▱ in the terminal)
+│   ├── details.ts               the details pane's words
+│   ├── dogHit.tsx               catches a click on the dog, to open the details pane
 │   └── features/
 │       ├── usage.ts             cache countdown, context %, usage limits and resets, cost, alerts
 │       ├── git.ts               current branch, worktree or not

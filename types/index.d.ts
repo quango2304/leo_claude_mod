@@ -4,13 +4,20 @@ export type Usd = number | null
 
 export type Percent = number | null
 
-// The session directory's branch (or short commit when detached), whether it
-// is a linked worktree, and its top folder; null outside a git repository.
-export type Git = { branch: string; worktree: boolean; root: string } | null
+// The session directory's branch (or short commit when detached), and
+// whether it is a linked worktree; null outside a git repository.
+export type Git = { branch: string; worktree: boolean } | null
 
 // What the context holds, as /context breaks it down: the tokens in use, the
-// window they count against, and each category's share.
-export type ContextDetail = { tokens: number; window: number; categories: { name: string; tokens: number; color: string }[] } | null
+// window they count against, each category's share, and the MCP servers whose
+// tools it carries (how many, how many loaded now, their schemas' tokens).
+export type McpServer = { name: string; tools: number; loaded: number; tokens: number }
+export type ContextDetail = { tokens: number; window: number; categories: { name: string; tokens: number; color: string }[]; mcp: McpServer[] } | null
+
+// A subagent or teammate of the session, for the details pane: what it is
+// (type, model), what it's doing (its latest progress summary, else its task),
+// how it stands, since when, and its tokens.
+export type AgentRow = { id: string; type: string; model: string | null; doing: string; status: string; startTime: number; tokens: number }
 
 export type Limit = { kind: string; percentUsed: number; resetsAt?: string }
 
@@ -29,6 +36,7 @@ declare module 'claude-code' {
       mascotFrame: number
       git: Git
       contextDetail: ContextDetail
+      agents: AgentRow[]
     }
   }
 }
