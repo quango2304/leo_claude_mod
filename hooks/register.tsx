@@ -28,8 +28,11 @@ const agents = atom({ plugin: 'leo-mods', key: 'agents' } as const, [] as AgentR
 
 // The details pane's bars, wider than the line's.
 const PANE_BAR_PX = 300
-// The Client over the dog that catches a click on her.
+// The Client over the dog that catches a click on her. Its height counts in
+// rows of text, and "100%" of her box came out one row on the desktop, a strip
+// along her top: three rows cover her (39px); what hangs below is clipped.
 const DOG_HIT = 'dog-hit'
+const DOG_HIT_ROWS = 3
 
 // Temporary: what the dog's Client and the pane do, kept in the plugin's
 // store (the last 50 lines) to find why a click on her opens nothing.
@@ -121,7 +124,7 @@ export const register: Register = on => {
           <Box position="relative">
             <Svg source={svgMascot(mood, frame)} alt={`Mascot, ${MOOD_LABEL[mood]}`} width={MASCOT_WIDTH} height={MASCOT_HEIGHT} />
             <Box position="absolute" top={0} left={0} width="100%" height="100%">
-              <Client key={DOG_HIT} module="./dogHit.tsx" width="100%" height="100%" />
+              <Client key={DOG_HIT} module="./dogHit.tsx" width="100%" height={DOG_HIT_ROWS} />
             </Box>
           </Box>
           <Svg source={svgSummary(summary)} alt={summaryText(summary)} width={size.width} height={size.height} />
