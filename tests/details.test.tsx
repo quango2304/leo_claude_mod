@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { agentStatusText, connectorLabel, listedMcp, modelLabel, tokensLabel } from '../hooks/details'
+import { agentStatusText, connectorLabel, listedMcp, modelLabel, snakeCase, tokensLabel } from '../hooks/details'
 import { agentRowsOf } from '../hooks/features/activity'
 import { contextDetailOf, mcpServers } from '../hooks/features/usage'
 import { fakeEngine } from './engine'
@@ -59,6 +59,18 @@ test('MCP servers group their tools', () => {
     { name: 'grafana', tools: 2, loaded: 1, tokens: 500, toolNames: ['list_dashboards', 'query_loki'] },
     { name: '1a59c906-04da-521d-bda7-7f71b9f9e01c', tools: 1, loaded: 0, tokens: 100, toolNames: ['read'] },
     { name: 'linear', tools: 1, loaded: 1, tokens: 500, toolNames: ['create_issue'] },
+  ])
+})
+
+// Every server's and tool's name reads in one style.
+test('MCP names read in snake_case', () => {
+  expect(snakeCase('Claude_Code_iOS_Simulator')).toBe('claude_code_ios_simulator')
+  expect(snakeCase('claude-artifacts')).toBe('claude_artifacts')
+  expect(snakeCase('getDashboard')).toBe('get_dashboard')
+  expect(snakeCase('query-docs')).toBe('query_docs')
+  expect(snakeCase('list_apps')).toBe('list_apps')
+  expect(listedMcp([{ name: 'Claude_Browser', tools: 2, loaded: 0, tokens: 1, toolNames: ['read_page', 'computer-Batch'] }], {})).toEqual([
+    { name: 'claude_browser', key: 'Claude_Browser', tools: 2, loaded: 0, tokens: 1, toolNames: ['computer_batch', 'read_page'], connector: false },
   ])
 })
 
@@ -184,7 +196,7 @@ test('a described connector shows in the pane', async ($, on) => {
     mcpServer: { type: 'claudeai-proxy', origin: 'https://mcp.context7.com' },
   } as never)
   await ui.press({ key: `mcp:${ID}` })
-  expect((await ui.find({ type: 'Text', text: 'query-docs' }))?.text).toBe('query-docs')
+  expect((await ui.find({ type: 'Text', text: 'query_docs' }))?.text).toBe('query_docs')
   await ui.unmount()
 })
 

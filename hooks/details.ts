@@ -52,16 +52,29 @@ export function connectorLabel(origin: string) {
 
 export type ListedMcp = McpServer & { key: string; connector: boolean }
 
-// The servers the pane lists: a connector under its address
-// (features/connectors.ts records it), and left out while that isn't known.
+// "claude_code_ios_simulator" for "Claude_Code_iOS_Simulator", "query_docs"
+// for "query-docs", "get_dashboard" for "getDashboard": one style for every
+// server's and tool's name. A run of capitals ("iOS") stays one word.
+export function snakeCase(name: string) {
+  return name
+    .replace(/([a-z0-9])([A-Z])(?=[a-z])/g, '$1_$2')
+    .replace(/[-\s]+/g, '_')
+    .toLowerCase()
+}
+
+// The servers the pane lists, their names and their tools' in snake_case: a
+// connector under its address (features/connectors.ts records it), and left
+// out while that isn't known.
 export function listedMcp(servers: readonly McpServer[], origins: Readonly<Record<string, string>>): ListedMcp[] {
   return servers.flatMap<ListedMcp>(server => {
+    const named = { ...server, key: server.name, toolNames: server.toolNames.map(snakeCase).sort((a, b) => a.localeCompare(b)) }
+
     if (!isConnectorId(server.name)) {
-      return [{ ...server, key: server.name, connector: false }]
+      return [{ ...named, name: snakeCase(server.name), connector: false }]
     }
 
     const origin = origins[server.name]
 
-    return origin === undefined ? [] : [{ ...server, key: server.name, name: connectorLabel(origin), connector: true }]
+    return origin === undefined ? [] : [{ ...named, name: connectorLabel(origin), connector: true }]
   })
 }
