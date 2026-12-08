@@ -11,7 +11,7 @@ export type Git = { branch: string; worktree: boolean } | null
 // What the context holds, as /context breaks it down: the tokens in use, the
 // window they count against, each category's share, and the MCP servers whose
 // tools it carries (how many, how many loaded now, their schemas' tokens).
-export type McpServer = { name: string; tools: number; loaded: number; tokens: number }
+export type McpServer = { name: string; tools: number; loaded: number; tokens: number; toolNames: string[] }
 export type ContextDetail = { tokens: number; window: number; categories: { name: string; tokens: number; color: string }[]; mcp: McpServer[] } | null
 
 // A subagent or teammate of the session, for the details pane: what it is
@@ -37,6 +37,8 @@ declare module 'claude-code' {
       git: Git
       contextDetail: ContextDetail
       agents: AgentRow[]
+      // The MCP servers whose tools the details pane lists, opened by a click.
+      mcpOpen: string[]
     }
   }
 }

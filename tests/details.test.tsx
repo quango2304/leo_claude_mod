@@ -44,17 +44,20 @@ test('agents list busy first, with what they are doing', () => {
   expect(rows[1]?.model).toBe(null)
 })
 
-// Every connected server lists its tools in /context, loaded or deferred.
+// Every connected server lists its tools in /context, loaded or deferred;
+// a connector known only by its id and the desktop app's own are left out.
 test('MCP servers group their tools', () => {
   expect(
     mcpServers([
-      { serverName: 'grafana', tokens: 300, isLoaded: false },
-      { serverName: 'linear', tokens: 500, isLoaded: true },
-      { serverName: 'grafana', tokens: 200, isLoaded: true },
+      { name: 'mcp__grafana__query_loki', serverName: 'grafana', tokens: 300, isLoaded: false },
+      { name: 'mcp__linear__create_issue', serverName: 'linear', tokens: 500, isLoaded: true },
+      { name: 'mcp__grafana__list_dashboards', serverName: 'grafana', tokens: 200, isLoaded: true },
+      { name: 'mcp__1a59c906-04da-521d-bda7-7f71b9f9e01c__read', serverName: '1a59c906-04da-521d-bda7-7f71b9f9e01c', tokens: 100, isLoaded: false },
+      { name: 'mcp__ccd_session__start_session', serverName: 'ccd_session', tokens: 100, isLoaded: false },
     ]),
   ).toEqual([
-    { name: 'grafana', tools: 2, loaded: 1, tokens: 500 },
-    { name: 'linear', tools: 1, loaded: 1, tokens: 500 },
+    { name: 'grafana', tools: 2, loaded: 1, tokens: 500, toolNames: ['list_dashboards', 'query_loki'] },
+    { name: 'linear', tools: 1, loaded: 1, tokens: 500, toolNames: ['create_issue'] },
   ])
 })
 
@@ -81,7 +84,7 @@ test('the context breaks down by category', () => {
       { name: 'Messages', tokens: 60_000, color: 'claude' },
       { name: 'System prompt', tokens: 30_000, color: 'promptBorder' },
     ],
-    mcp: [{ name: 'linear', tools: 1, loaded: 0, tokens: 800 }],
+    mcp: [{ name: 'linear', tools: 1, loaded: 0, tokens: 800, toolNames: ['create_issue'] }],
   })
   expect(contextDetailOf({ window: 1_000_000 })).toBe(null)
 })
@@ -119,10 +122,32 @@ test('the details pane opens and draws on both surfaces', async ($, on) => {
   }
 })
 
-// On the desktop a click on the dog opens the pane.
-test('clicking the dog opens the pane', async ($, on) => {
-  const { opened } = fakeEngine(on, { branch: 'main', worktree: false })
+// A click on an MCP server lists its tools; another hides them.
+test('an MCP server opens to its tools', async ($, on) => {
+  fakeEngine(on, { branch: 'main', worktree: false }, [
+    { name: 'mcp__grafana__query_loki', serverName: 'grafana', tokens: 300, isLoaded: false },
+    { name: 'mcp__grafana__list_dashboards', serverName: 'grafana', tokens: 200, isLoaded: true },
+  ])
+  on('turn.complete', () => ({ text: '' }))
+  on('agent.list', () => ({ value: [] as never }))
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.turn.complete({ answer: 'Done.', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' })
 
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+
+    expect(await ui.find({ type: 'Text', text: 'query_loki' })).toBeUndefined()
+    await ui.press({ key: 'mcp:grafana' })
+    expect((await ui.find({ type: 'Text', text: 'query_loki' }))?.text).toBe('query_loki')
+    await ui.press({ key: 'mcp:grafana' })
+    expect(await ui.find({ type: 'Text', text: 'query_loki' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+// On the desktop a click on the dog opens the pane, and another closes it.
+test('clicking the dog opens the pane, again closes it', async ($, on) => {
+  const { opened, closed } = fakeEngine(on, { branch: 'main', worktree: false })
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
   const line = await $.ui.mount({
     plugin: 'leo-mods',
@@ -134,5 +159,9 @@ test('clicking the dog opens the pane', async ($, on) => {
   await line.pointer({ type: 'down', x: 1, y: 0, button: 'left' })
   expect(opened).toEqual([])
   await line.pointer({ type: 'up', x: 1, y: 0, button: 'left' })
+  expect(opened).toEqual(['session-details'])
+  await line.pointer({ type: 'down', x: 1, y: 0, button: 'left' })
+  await line.pointer({ type: 'up', x: 1, y: 0, button: 'left' })
+  expect(closed).toEqual(['session-details'])
   expect(opened).toEqual(['session-details'])
 })

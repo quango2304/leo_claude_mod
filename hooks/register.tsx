@@ -1,4 +1,4 @@
-import { atom, read } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentRow, ContextDetail, Git, Limit, Mood, Percent, Usd } from '../types'
@@ -25,6 +25,7 @@ const nowMs = atom({ plugin: 'leo-mods', key: 'nowMs' } as const, 0)
 const git = atom({ plugin: 'leo-mods', key: 'git' } as const, null as Git)
 const contextDetail = atom({ plugin: 'leo-mods', key: 'contextDetail' } as const, null as ContextDetail)
 const agents = atom({ plugin: 'leo-mods', key: 'agents' } as const, [] as AgentRow[])
+const mcpOpen = atom({ plugin: 'leo-mods', key: 'mcpOpen' } as const, [] as string[])
 
 // The details pane's bars, wider than the line's.
 const PANE_BAR_PX = 300
@@ -33,15 +34,6 @@ const PANE_BAR_PX = 300
 // along her top: three rows cover her (39px); what hangs below is clipped.
 const DOG_HIT = 'dog-hit'
 const DOG_HIT_ROWS = 3
-
-// Temporary: what the dog's Client and the pane do, kept in the plugin's
-// store (the last 50 lines) to find why a click on her opens nothing.
-const DOG_DEBUG = 'dogDebug'
-
-async function noteDog($: EngineInterface, line: string) {
-  const lines = ((await $.store.get(DOG_DEBUG)) ?? []) as string[]
-  await $.store.set(DOG_DEBUG, [...lines, `${new Date(await $.clock.now()).toISOString()} ${line}`].slice(-50))
-}
 
 // What the line shows: the summary (git branch, cost, agents) and
 // the meters (cache, context, 5h, week).
@@ -138,20 +130,19 @@ export const register: Register = on => {
     )
   })
 
+  // A click on the dog opens the details pane, and closes it when it's open.
   on('ui.message', async ($, e, next) => {
     const data = e.data as { open?: string } | null
-    await noteDog($, `message ${e.surface} ${e.component} ${e.element} ${JSON.stringify(e.data)}`)
 
     if (e.element === DOG_HIT && data?.open === 'details') {
-      const opened = await openDetails($)
-      await noteDog($, `open ${JSON.stringify(opened)}`)
+      const panes = await $.ui.panes()
+
+      if (panes.some(pane => pane.id === DETAILS_PANE)) {
+        await $.ui.close({ id: DETAILS_PANE })
+      } else {
+        await openDetails($)
+      }
     }
-
-    return next(e)
-  })
-
-  on('ui.fault', async ($, e, next) => {
-    await noteDog($, `fault ${e.surface} ${e.component} ${e.element} ${e.module} ${e.phase}: ${e.reason}`)
 
     return next(e)
   })
@@ -167,6 +158,8 @@ export const register: Register = on => {
     const detail = await read($, contextDetail)
     const rows = await read($, agents)
     const percent = await read($, contextPercent)
+    const open = await read($, mcpOpen)
+    const { Button } = elements
 
     const section = (title: string, ...body: unknown[]) => (
       <Box key={title} flexDirection="column" marginBottom={1}>
@@ -222,13 +215,28 @@ export const register: Register = on => {
             : detail.mcp.length === 0
               ? [<Text dimColor>None connected.</Text>]
               : detail.mcp.map(m => (
-                  <Box key={m.name} gap={1}>
-                    <Text color="success">●</Text>
-                    <Text>{m.name}</Text>
-                    <Text dimColor>
-                      {m.tools} {m.tools === 1 ? 'tool' : 'tools'}
-                      {m.loaded < m.tools ? ` (${m.loaded} loaded)` : ''} · {tokensLabel(m.tokens)}
-                    </Text>
+                  <Box key={m.name} flexDirection="column">
+                    <Button
+                      key={`mcp:${m.name}`}
+                      label={m.name}
+                      plain
+                      onPress={() => update($, mcpOpen, names => (names.includes(m.name) ? names.filter(n => n !== m.name) : [...names, m.name]))}
+                    >
+                      <Text dimColor>{open.includes(m.name) ? '▾' : '▸'}</Text> <Text color="success">●</Text> {m.name}{' '}
+                      <Text dimColor>
+                        {m.tools} {m.tools === 1 ? 'tool' : 'tools'}
+                        {m.loaded < m.tools ? ` (${m.loaded} loaded)` : ''} · {tokensLabel(m.tokens)}
+                      </Text>
+                    </Button>
+                    {open.includes(m.name) && (
+                      <Box flexDirection="column" paddingLeft={4}>
+                        {m.toolNames.map(name => (
+                          <Text key={name} dimColor>
+                            {name}
+                          </Text>
+                        ))}
+                      </Box>
+                    )}
                   </Box>
                 ))),
         )}

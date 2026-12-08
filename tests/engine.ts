@@ -4,16 +4,23 @@ import { mock } from 'claude-code/testing'
 // Stands for the engine through a session start, and answers the plugin's
 // git commands as `repo` says at the time they run: a repository on its
 // branch, in a linked worktree or the main checkout; null, none. `opened`
-// lists the panes the plugin asked for.
+// lists the panes the plugin asked for, `closed` those it closed. `mcpTools`
+// are the MCP tools the context breakdown lists.
 export type Repo = { branch: string; worktree: boolean } | null
 
-export function fakeEngine(on: On, repo: Repo) {
+export function fakeEngine(on: On, repo: Repo, mcpTools: readonly { name: string; serverName: string; tokens: number; isLoaded: boolean }[] = []) {
   const clock = mock.clock(on)
   const opened: string[] = []
+  const closed: string[] = []
   mock.store(on)
   mock.env(on, {})
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.usage', () => ({ value: { context: { window: 200_000 }, rateLimits: [] } as never }))
+  on('session.usage', () => ({
+    value: {
+      context: { window: 200_000, ...(mcpTools.length === 0 ? {} : { tokens: 1000, breakdown: { totalTokens: 1000, maxTokens: 200_000, categories: [], mcpTools } }) },
+      rateLimits: [],
+    } as never,
+  }))
   on('session.id', () => ({ value: 'test' }))
   on('command.register', () => ({ value: { command: 'session-details' } as never }))
   on('ui.open', (_, e) => {
@@ -21,6 +28,14 @@ export function fakeEngine(on: On, repo: Repo) {
 
     return { value: { isPlaced: true } as never }
   })
+  on('ui.close', (_, e) => {
+    closed.push(e.id)
+
+    return { value: undefined as never }
+  })
+  on('ui.panes', () => ({
+    value: opened.filter((id, i) => opened.slice(0, i + 1).filter(o => o === id).length > closed.filter(c => c === id).length).map(id => ({ id, title: id })) as never,
+  }))
   on('process.run', (_, e) => {
     const args = e.argv.slice(1).join(' ')
     const stdout =
@@ -31,5 +46,5 @@ export function fakeEngine(on: On, repo: Repo) {
     return { value: { exitCode: repo === null ? 128 : 0, stdout, stderr: '' } as never }
   })
 
-  return { clock, opened }
+  return { clock, opened, closed }
 }

@@ -234,19 +234,34 @@ export function contextDetailOf(context: SessionContextUsage): ContextDetail {
 
 // The MCP servers the context carries tools of, from /context's tool rows:
 // every connected server lists its tools there, loaded or deferred. Most
-// tools first.
-export function mcpServers(tools: readonly { serverName: string; tokens: number; isLoaded: boolean }[]): McpServer[] {
+// tools first. Left out: the ones that say nothing by their name, a claude.ai
+// connector listed by its id and the desktop app's own (ccd_...).
+const UNNAMED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function isListedMcp(serverName: string) {
+  return !UNNAMED.test(serverName) && !serverName.startsWith('ccd_')
+}
+
+export function mcpServers(tools: readonly { name: string; serverName: string; tokens: number; isLoaded: boolean }[]): McpServer[] {
   const byName = new Map<string, McpServer>()
 
   for (const tool of tools) {
-    const server = byName.get(tool.serverName) ?? { name: tool.serverName, tools: 0, loaded: 0, tokens: 0 }
+    if (!isListedMcp(tool.serverName)) {
+      continue
+    }
+
+    const server = byName.get(tool.serverName) ?? { name: tool.serverName, tools: 0, loaded: 0, tokens: 0, toolNames: [] }
+    const prefix = `mcp__${tool.serverName}__`
     server.tools += 1
     server.loaded += tool.isLoaded ? 1 : 0
     server.tokens += tool.tokens
+    server.toolNames.push(tool.name.startsWith(prefix) ? tool.name.slice(prefix.length) : tool.name)
     byName.set(tool.serverName, server)
   }
 
-  return [...byName.values()].sort((a, b) => b.tools - a.tools || a.name.localeCompare(b.name))
+  return [...byName.values()]
+    .map(server => ({ ...server, toolNames: server.toolNames.sort((a, b) => a.localeCompare(b)) }))
+    .sort((a, b) => b.tools - a.tools || a.name.localeCompare(b.name))
 }
 
 // The breakdown costs no request ('summary' estimates locally); without a
