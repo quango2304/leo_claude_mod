@@ -2,8 +2,9 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentRow, ContextDetail, Git, Limit, Mood, Percent, Usd } from '../types'
-import { agentStatusText, modelLabel, tokensLabel } from './details'
+import { agentStatusText, listedMcp, modelLabel, tokensLabel } from './details'
 import { agentsLabel, registerActivity } from './features/activity'
+import { registerConnectors } from './features/connectors'
 import { DETAILS_PANE, openDetails, registerDetails } from './features/details'
 import { branchLabel } from './features/git'
 import { registerMascot } from './features/mascot'
@@ -26,6 +27,7 @@ const git = atom({ plugin: 'leo-mods', key: 'git' } as const, null as Git)
 const contextDetail = atom({ plugin: 'leo-mods', key: 'contextDetail' } as const, null as ContextDetail)
 const agents = atom({ plugin: 'leo-mods', key: 'agents' } as const, [] as AgentRow[])
 const mcpOpen = atom({ plugin: 'leo-mods', key: 'mcpOpen' } as const, [] as string[])
+const mcpOrigins = atom({ plugin: 'leo-mods', key: 'mcpOrigins' } as const, {} as Record<string, string>)
 
 // The details pane's bars, wider than the line's.
 const PANE_BAR_PX = 300
@@ -70,6 +72,7 @@ export const register: Register = on => {
   registerActivity(on)
   registerMascot(on)
   registerDetails(on)
+  registerConnectors(on)
 
   // The terminal draws a mod's footer labels, so there the line is one label:
   // "⎇ main · 2 agents · context ▰▰▱▱▱ 42% · 5h ▰▱▱▱▱ 23% · $0.13".
@@ -159,6 +162,7 @@ export const register: Register = on => {
     const rows = await read($, agents)
     const percent = await read($, contextPercent)
     const open = await read($, mcpOpen)
+    const servers = detail === null ? [] : listedMcp(detail.mcp, await read($, mcpOrigins))
     const { Button } = elements
 
     const section = (title: string, ...body: unknown[]) => (
@@ -212,23 +216,24 @@ export const register: Register = on => {
           'MCP servers',
           ...(detail === null
             ? [<Text dimColor>Known after the first response.</Text>]
-            : detail.mcp.length === 0
+            : servers.length === 0
               ? [<Text dimColor>None connected.</Text>]
-              : detail.mcp.map(m => (
-                  <Box key={m.name} flexDirection="column">
+              : servers.map(m => (
+                  <Box key={m.key} flexDirection="column">
                     <Button
-                      key={`mcp:${m.name}`}
+                      key={`mcp:${m.key}`}
                       label={m.name}
                       plain
-                      onPress={() => update($, mcpOpen, names => (names.includes(m.name) ? names.filter(n => n !== m.name) : [...names, m.name]))}
+                      onPress={() => update($, mcpOpen, keys => (keys.includes(m.key) ? keys.filter(k => k !== m.key) : [...keys, m.key]))}
                     >
-                      <Text dimColor>{open.includes(m.name) ? '▾' : '▸'}</Text> <Text color="success">●</Text> {m.name}{' '}
+                      <Text dimColor>{open.includes(m.key) ? '▾' : '▸'}</Text> <Text color="success">●</Text> {m.name}{' '}
                       <Text dimColor>
+                        {m.connector ? 'connector · ' : ''}
                         {m.tools} {m.tools === 1 ? 'tool' : 'tools'}
                         {m.loaded < m.tools ? ` (${m.loaded} loaded)` : ''} · {tokensLabel(m.tokens)}
                       </Text>
                     </Button>
-                    {open.includes(m.name) && (
+                    {open.includes(m.key) && (
                       <Box flexDirection="column" paddingLeft={4}>
                         {m.toolNames.map(name => (
                           <Text key={name} dimColor>

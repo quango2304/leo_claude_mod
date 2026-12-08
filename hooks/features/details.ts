@@ -1,9 +1,8 @@
 import type { EngineInterface, On } from 'claude-code'
 
-// The details pane: the line's numbers spelled out, with what's behind them
-// (the context by category, exact reset times, the cache's cold time, the
-// repository). It opens from the line's Details button on the desktop, or
-// /session-details anywhere; register.tsx draws it from the line's atoms, with
+// The details pane: what the line doesn't show (the context by category, the
+// agents, the MCP servers). It opens from a click on the dog on the desktop,
+// or /session-details anywhere; register.tsx draws it from the atoms, with
 // the words from hooks/details.ts.
 export const DETAILS_PANE = 'session-details'
 const TITLE = 'Session details'

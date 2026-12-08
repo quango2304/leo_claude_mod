@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { agentStatusText, modelLabel, tokensLabel } from '../hooks/details'
+import { agentStatusText, connectorLabel, listedMcp, modelLabel, tokensLabel } from '../hooks/details'
 import { agentRowsOf } from '../hooks/features/activity'
 import { contextDetailOf, mcpServers } from '../hooks/features/usage'
 import { fakeEngine } from './engine'
@@ -45,7 +45,7 @@ test('agents list busy first, with what they are doing', () => {
 })
 
 // Every connected server lists its tools in /context, loaded or deferred;
-// a connector known only by its id and the desktop app's own are left out.
+// the desktop app's own are left out.
 test('MCP servers group their tools', () => {
   expect(
     mcpServers([
@@ -57,7 +57,26 @@ test('MCP servers group their tools', () => {
     ]),
   ).toEqual([
     { name: 'grafana', tools: 2, loaded: 1, tokens: 500, toolNames: ['list_dashboards', 'query_loki'] },
+    { name: '1a59c906-04da-521d-bda7-7f71b9f9e01c', tools: 1, loaded: 0, tokens: 100, toolNames: ['read'] },
     { name: 'linear', tools: 1, loaded: 1, tokens: 500, toolNames: ['create_issue'] },
+  ])
+})
+
+// A claude.ai connector goes by its id: the pane names it by its address,
+// and leaves it out until that is known.
+test('connectors are named by their address', () => {
+  const ID = '1a59c906-04da-521d-bda7-7f71b9f9e01c'
+  const servers = [
+    { name: 'grafana', tools: 2, loaded: 1, tokens: 500, toolNames: [] },
+    { name: ID, tools: 1, loaded: 0, tokens: 100, toolNames: ['read'] },
+  ]
+
+  expect(connectorLabel('https://mcp.context7.com')).toBe('context7.com')
+  expect(connectorLabel('https://api.example.com:8443')).toBe('api.example.com:8443')
+  expect(listedMcp(servers, {}).map(s => s.name)).toEqual(['grafana'])
+  expect(listedMcp(servers, { [ID]: 'https://mcp.grafana.com' }).map(s => [s.key, s.name, s.connector])).toEqual([
+    ['grafana', 'grafana', false],
+    [ID, 'grafana.com', true],
   ])
 })
 
@@ -143,6 +162,30 @@ test('an MCP server opens to its tools', async ($, on) => {
     expect(await ui.find({ type: 'Text', text: 'query_loki' })).toBeUndefined()
     await ui.unmount()
   }
+})
+
+// The engine describes a connector's tools with its address: the pane lists
+// the connector by it.
+test('a described connector shows in the pane', async ($, on) => {
+  const ID = '1a59c906-04da-521d-bda7-7f71b9f9e01c'
+  fakeEngine(on, { branch: 'main', worktree: false }, [{ name: `mcp__${ID}__query-docs`, serverName: ID, tokens: 300, isLoaded: false }])
+  on('turn.complete', () => ({ text: '' }))
+  on('agent.list', () => ({ value: [] as never }))
+  on('tool.describe', (_, e) => ({ description: e.description }))
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.turn.complete({ answer: 'Done.', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /context7/ })).toBeUndefined()
+  await $.tool.describe({
+    tool: `mcp__${ID}__query-docs`,
+    description: 'Query docs',
+    provider: { plugin: `mcp:${ID}`, tier: 'user' },
+    mcpServer: { type: 'claudeai-proxy', origin: 'https://mcp.context7.com' },
+  } as never)
+  await ui.press({ key: `mcp:${ID}` })
+  expect((await ui.find({ type: 'Text', text: 'query-docs' }))?.text).toBe('query-docs')
+  await ui.unmount()
 })
 
 // On the desktop a click on the dog opens the pane, and another closes it.

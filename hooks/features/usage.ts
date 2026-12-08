@@ -234,19 +234,14 @@ export function contextDetailOf(context: SessionContextUsage): ContextDetail {
 
 // The MCP servers the context carries tools of, from /context's tool rows:
 // every connected server lists its tools there, loaded or deferred. Most
-// tools first. Left out: the ones that say nothing by their name, a claude.ai
-// connector listed by its id and the desktop app's own (ccd_...).
-const UNNAMED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-export function isListedMcp(serverName: string) {
-  return !UNNAMED.test(serverName) && !serverName.startsWith('ccd_')
-}
-
+// tools first. Left out: the desktop app's own (ccd_...). A claude.ai
+// connector comes under its id; the pane names it by its address
+// (hooks/details.ts listedMcp).
 export function mcpServers(tools: readonly { name: string; serverName: string; tokens: number; isLoaded: boolean }[]): McpServer[] {
   const byName = new Map<string, McpServer>()
 
   for (const tool of tools) {
-    if (!isListedMcp(tool.serverName)) {
+    if (tool.serverName.startsWith('ccd_')) {
       continue
     }
 
