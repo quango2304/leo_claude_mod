@@ -31,6 +31,15 @@ const PANE_BAR_PX = 300
 // The Client over the dog that catches a click on her.
 const DOG_HIT = 'dog-hit'
 
+// Temporary: what the dog's Client and the pane do, kept in the plugin's
+// store (the last 50 lines) to find why a click on her opens nothing.
+const DOG_DEBUG = 'dogDebug'
+
+async function noteDog($: EngineInterface, line: string) {
+  const lines = ((await $.store.get(DOG_DEBUG)) ?? []) as string[]
+  await $.store.set(DOG_DEBUG, [...lines, `${new Date(await $.clock.now()).toISOString()} ${line}`].slice(-50))
+}
+
 // What the line shows: the summary (git branch, cost, agents) and
 // the meters (cache, context, 5h, week).
 async function readLine($: EngineInterface): Promise<{ summary: Summary; meters: Meter[] }> {
@@ -127,9 +136,19 @@ export const register: Register = on => {
   })
 
   on('ui.message', async ($, e, next) => {
-    if (e.element === DOG_HIT) {
-      await openDetails($)
+    const data = e.data as { open?: string } | null
+    await noteDog($, `message ${e.surface} ${e.component} ${e.element} ${JSON.stringify(e.data)}`)
+
+    if (e.element === DOG_HIT && data?.open === 'details') {
+      const opened = await openDetails($)
+      await noteDog($, `open ${JSON.stringify(opened)}`)
     }
+
+    return next(e)
+  })
+
+  on('ui.fault', async ($, e, next) => {
+    await noteDog($, `fault ${e.surface} ${e.component} ${e.element} ${e.module} ${e.phase}: ${e.reason}`)
 
     return next(e)
   })

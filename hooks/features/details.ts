@@ -9,7 +9,7 @@ export const DETAILS_PANE = 'session-details'
 const TITLE = 'Session details'
 
 export async function openDetails($: EngineInterface) {
-  await $.ui.open({ id: DETAILS_PANE, title: TITLE })
+  return $.ui.open({ id: DETAILS_PANE, title: TITLE })
 }
 
 // Called from session.start, which another feature already hooks.
