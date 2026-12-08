@@ -10,6 +10,7 @@ import type { Mood } from '../types'
 export const MOOD_LABEL: Record<Mood, string> = {
   idle: 'dozing',
   typing: 'listening to you type',
+  waiting: 'waiting for your answer',
   working: 'working',
   done: 'cheering, the turn is done',
 }
@@ -237,6 +238,7 @@ const Z = ['###', '.#.', '###']
 const DROP = ['.#.', '###', '###', '.#.']
 const PLUS = ['.#.', '###', '.#.']
 const BUBBLE = ['.##.', '#..#', '#..#', '.##.']
+const QUESTION = ['###', '..#', '.##', '...', '.#.']
 
 const hearts = (step: number) => [...shape(HEART, 37, 14 - 3 * (step % 4), 'r'), ...shape(HEART, 0, 8 - 2 * ((step + 2) % 4), 'r')]
 const sparkle = (step: number) => (step % 2 === 0 ? [...shape(PLUS, 0, 3, 'y'), ...shape(PLUS, 37, 10, 'y')] : [...shape(PLUS, 1, 1, 'y'), ...shape(PLUS, 36, 12, 'y')])
@@ -244,6 +246,7 @@ const drop = (fall: number) => shape(DROP, 37, 5 + fall * 3, 'c')
 const thought = (lit: number) => [[38, 9, 1], [37, 5, 2], [37, 0, 3]].flatMap(([x, y, size], i) => shape(Array.from({ length: size! }, () => '#'.repeat(size!)), x!, y!, i === lit ? 'z' : 'd'))
 const typingDots = (n: number) => Array.from({ length: n }, (_, i) => shape(['##', '##'], 37, 8 - i * 3, 'z')).flat()
 const bubble = (step: number) => (step === 1 ? shape(['##', '##'], 24, 21, 'c') : step === 2 ? shape(BUBBLE, 24, 20, 'c') : [])
+const question = (step: number) => shape(QUESTION, 37, 2 - (step % 2), 'y')
 const zees = (step: number) => [...shape(Z, 37, 9 - (step % 2), 'z'), ...(step >= 2 ? shape(Z, 36, 3, 'z') : [])]
 
 // Each mood's loop, one frame per FRAME_TICKS of the timer (features/mascot.ts).
@@ -261,6 +264,17 @@ export const FRAMES: Record<Mood, Frame[]> = {
     ears: [-4, 0],
     dots: thought(i % 4),
   })),
+  // Waiting on you (a permission prompt, a question): ears up, eyes wide on
+  // you, head tilting side to side under a bobbing "?".
+  waiting: [0, 1, 2, 3].map((i): Frame => ({
+    eyes: i === 3 ? 'blink' : 'wide',
+    look: [0, 1],
+    brows: 'raised',
+    mouth: i % 2 === 0 ? 'o' : 'smile',
+    dx: i < 2 ? -1 : 1,
+    ears: i < 2 ? [-3, -1] : [-1, -3],
+    dots: question(i),
+  })),
   working: [0, 1, 2, 3, 4, 5].map((i): Frame => ({ eyes: 'narrow', look: [[-1, 0, 1, 0, -1, 1][i]!, 0], brows: 'focus', mouth: i % 2 === 0 ? 'pantA' : 'pantB', dy: i % 2, ears: i % 2 === 0 ? 0 : 2, dots: [...sparkle(i), ...(i % 3 === 2 ? drop(i % 2) : [])] })),
   done: [0, 1, 2, 3, 4, 5, 6, 7].map((i): Frame => ({ eyes: 'happy', mouth: i % 4 < 2 ? 'grin' : 'tongue', ears: i % 2 === 0 ? -1 : 3, dy: [0, -3, -5, -3, 0, -3, -5, -3][i]!, dx: i % 4 === 1 ? -1 : i % 4 === 3 ? 1 : 0, dots: [...hearts(i), ...sparkle(i)] })),
 }
@@ -270,6 +284,7 @@ export const FRAMES: Record<Mood, Frame[]> = {
 export const FRAME_TICKS: Record<Mood, number> = {
   idle: 3,
   typing: 2,
+  waiting: 3,
   working: 1,
   done: 1,
 }

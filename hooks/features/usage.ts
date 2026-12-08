@@ -1,8 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, SessionContextUsage, SessionUsage, Timer } from 'claude-code'
 
-import type { Limit, Percent, Usd } from '../../types'
+import type { ContextDetail, Limit, Percent, Usd } from '../../types'
 import type { Meter } from '../meters'
+import { registerDetailsCommand } from './details'
 import { refreshGit } from './git'
 import { noteTurnStart } from './mascot'
 
@@ -16,6 +17,7 @@ const cacheAt = atom({ plugin: 'leo-mods', key: 'cacheAt' } as const, null as nu
 const cacheTtlMs = atom({ plugin: 'leo-mods', key: 'cacheTtlMs' } as const, null as number | null)
 const cacheLeftMs = atom({ plugin: 'leo-mods', key: 'cacheLeftMs' } as const, null as number | null)
 const nowMs = atom({ plugin: 'leo-mods', key: 'nowMs' } as const, 0)
+const contextDetail = atom({ plugin: 'leo-mods', key: 'contextDetail' } as const, null as ContextDetail)
 
 // The cache timestamp also goes to $.store, per session, so a restarted or
 // resumed session still knows when its cache was last refreshed.
@@ -211,25 +213,45 @@ export function contextFill(context: SessionContextUsage): Percent {
   return context.percent ?? null
 }
 
+// The tokens behind the context meter, by category, for the details pane:
+// the rows /context lists, but tool schemas loaded on demand (they take no
+// room until used) and empty ones. Null until the first response.
+export function contextDetailOf(context: SessionContextUsage): ContextDetail {
+  const breakdown = context.breakdown
+
+  if (context.tokens === undefined) {
+    return null
+  }
+
+  if (breakdown === undefined || breakdown.rawMaxTokens <= 0) {
+    return { tokens: context.tokens, window: context.window, categories: [] }
+  }
+
+  const categories = breakdown.categories.filter(c => !c.isDeferred && c.tokens > 0).map(c => ({ name: c.name, tokens: c.tokens, color: c.color }))
+
+  return { tokens: breakdown.totalTokens, window: breakdown.maxTokens, categories }
+}
+
 // The breakdown costs no request ('summary' estimates locally); without a
 // session bound it comes back absent and the meter falls back to the engine's
 // percentage.
-async function readContextFill($: EngineInterface, fallback: SessionContextUsage): Promise<Percent> {
+async function readContext($: EngineInterface, fallback: SessionContextUsage): Promise<SessionContextUsage> {
   try {
-    const usage = await $.session.usage({ breakdown: 'summary' })
-
-    return contextFill(usage.context)
+    return (await $.session.usage({ breakdown: 'summary' })).context
   } catch {
-    return contextFill(fallback)
+    return fallback
   }
 }
 
 async function store($: EngineInterface, usage: Omit<SessionUsage, 'startedAt'>) {
-  const percent = await readContextFill($, usage.context)
+  const context = await readContext($, usage.context)
+  const percent = contextFill(context)
+  const detail = contextDetailOf(context)
   const windows: Limit[] = usage.rateLimits.map(w => ({ ...w }))
   const total = usage.cost?.usd ?? null
 
   await update($, contextPercent, () => percent)
+  await update($, contextDetail, () => detail)
   await update($, limits, () => windows)
   await update($, costUsd, () => total)
 }
@@ -242,6 +264,7 @@ export function registerUsage(on: On) {
     await loadCache($)
     await tickCache($)
     await refreshGit($)
+    await registerDetailsCommand($)
 
     return result
   })

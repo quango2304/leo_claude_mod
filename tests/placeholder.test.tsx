@@ -9,11 +9,11 @@ test('a fresh session shows placeholders on the desktop', async $ => {
     plugin: 'leo-mods',
     surface: 'desktop',
     component: 'AbovePrompt',
-    props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 10 }, view: {} },
   })
 
   const [mascot, ...bars] = await ui.findAll({ type: 'Svg' })
-  expect(mascot?.props.alt).toBe('Mascot, relaxing')
+  expect(mascot?.props.alt).toBe('Mascot, dozing')
   expect(bars.map(b => b.props.alt)).toEqual(['$0.00', 'cache 00m', 'context 00%', '5h 00% 0h00m', 'week 00% --- -:-- --'])
   expect(bars.slice(1).map(b => [b.props.width, b.props.height])).toEqual(PLACEHOLDER_METERS.map(m => [meterSize(m).width, meterSize(m).height]))
   expect(bars[0]?.props.height).toBe(meterSize(PLACEHOLDER_METERS[0]!).height)

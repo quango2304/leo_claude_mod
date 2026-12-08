@@ -70,8 +70,9 @@ function svgText(text: string, attributes: string) {
 // The meter as one drawing: the label row (the name in the bar's color), then the bar with its number
 // centered inside, in the bar's color over the empty track and near-black
 // over the fill (clipped to it), so it reads on both.
-export function svgMeter(meter: Meter) {
-  const { width: WIDTH } = meterSize(meter)
+// `width` stretches the bar past the line's fixed size (the details pane).
+export function svgMeter(meter: Meter, width?: number) {
+  const WIDTH = width ?? meterSize(meter).width
   const p = Math.min(100, Math.max(0, meter.percent))
   const fill = p === 0 ? 0 : Math.max(BAR_HEIGHT, (WIDTH * p) / 100)
   const r = BAR_HEIGHT / 2

@@ -39,18 +39,18 @@ async function git$($: EngineInterface, args: string[]) {
 }
 
 async function readGit($: EngineInterface): Promise<Git> {
-  const dirs = await git$($, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'])
+  const dirs = await git$($, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-toplevel'])
 
   if (dirs === null) {
     return null
   }
 
-  const [gitDir = '', commonDir = gitDir] = dirs.split('\n')
+  const [gitDir = '', commonDir = gitDir, root = ''] = dirs.split('\n')
   // symbolic-ref names the branch even before its first commit; on a
   // detached HEAD it fails and the short commit stands in.
   const branch = (await git$($, ['symbolic-ref', '--short', '-q', 'HEAD'])) ?? (await git$($, ['rev-parse', '--short', 'HEAD']))
 
-  return branch === null || branch === '' ? null : { branch, worktree: isWorktree(gitDir, commonDir) }
+  return branch === null || branch === '' ? null : { branch, worktree: isWorktree(gitDir, commonDir), root }
 }
 
 // Reads the branch and stores it when it changed, so the line only redraws
@@ -59,7 +59,7 @@ export async function refreshGit($: EngineInterface) {
   const next = await readGit($)
   const current = await read($, git)
 
-  if (next?.branch !== current?.branch || next?.worktree !== current?.worktree) {
+  if (next?.branch !== current?.branch || next?.worktree !== current?.worktree || next?.root !== current?.root) {
     await update($, git, () => next)
   }
 

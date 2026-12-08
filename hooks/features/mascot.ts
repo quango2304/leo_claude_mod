@@ -6,8 +6,8 @@ import { FRAME_TICKS, FRAMES } from '../mascot'
 
 // What the dog at the desktop line's left is doing, from what the session is
 // doing. The mood and the frame within it are two atoms the line reads; the
-// facts behind them (a turn running, when the last key and the last answer
-// were) stay here, and a timer lets the short moods run out and steps the
+// facts behind them (what session.state says the session is doing, when the
+// last key and the last answer were) stay here, and a timer lets the short moods run out and steps the
 // animation.
 const mascotMood = atom({ plugin: 'leo-mods', key: 'mascotMood' } as const, 'idle' as Mood)
 const mascotFrame = atom({ plugin: 'leo-mods', key: 'mascotFrame' } as const, 0)
@@ -18,17 +18,24 @@ const TICK_MS = 200
 const TYPING_MS = 500
 const DONE_MS = 2000
 
-type Facts = { isWorking: boolean; keyAt: number; doneAt: number }
+// `busy` while a turn or a background agent runs, `waiting` while the session
+// waits on you (a permission prompt, a question, a dialog), else `idle`.
+type Status = 'busy' | 'waiting' | 'idle'
+type Facts = { status: Status; keyAt: number; doneAt: number }
 
 // The mood the facts add up to. She listens while you type, even mid-turn;
-// then works while a turn runs, cheers for a moment when it ends with an
-// answer, else dozes.
+// then looks up at you while the session waits on your answer, works while
+// it's busy, cheers for a moment when a turn ends with an answer, else dozes.
 export function moodAt(facts: Facts, now: number): Mood {
   if (now - facts.keyAt < TYPING_MS) {
     return 'typing'
   }
 
-  if (facts.isWorking) {
+  if (facts.status === 'waiting') {
+    return 'waiting'
+  }
+
+  if (facts.status === 'busy') {
     return 'working'
   }
 
@@ -36,7 +43,7 @@ export function moodAt(facts: Facts, now: number): Mood {
 }
 
 const NEVER = -Infinity
-const facts: Facts = { isWorking: false, keyAt: NEVER, doneAt: NEVER }
+const facts: Facts = { status: 'idle', keyAt: NEVER, doneAt: NEVER }
 let current: Mood = 'idle'
 let frame = 0
 let ticks = 0
@@ -92,22 +99,28 @@ function ensureTimer($: EngineInterface) {
 // The events another feature already hooks (the engine takes one hook per
 // event per plugin, and `$` can't cross a file) record the fact here, plain,
 // and the timer above turns it into a mood.
+// session.state follows a moment later and has the last word: a turn that
+// ends with a background agent still running stays busy.
 export function noteTurnStart() {
-  facts.isWorking = true
+  facts.status = 'busy'
 }
 
 // Only the main conversation's turns count: a subagent's end isn't hers.
 export function noteTurnEnd(now: number, e: { agentId?: string; reason: string }) {
-  if (e.agentId === undefined) {
-    facts.isWorking = false
-
-    if (e.reason === 'answer') {
-      facts.doneAt = now
-    }
+  if (e.agentId === undefined && e.reason === 'answer') {
+    facts.doneAt = now
   }
 }
 
 export function registerMascot(on: On) {
+  // Busy, waiting on you, or idle, as the session itself tells it.
+  on('session.state', async ($, e, next) => {
+    facts.status = e.status
+    ensureTimer($)
+
+    return next(e)
+  })
+
   on('session.end', async ($, e, next) => {
     timer?.cancel()
     timer = null

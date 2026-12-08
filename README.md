@@ -27,6 +27,10 @@ The desktop app doesn't draw a mod's footer labels, so there the line goes above
 
 Each bar has its own color (context blue, 5h violet, week teal), then turns amber from 50% and red from 80% (`hooks/meters.ts`).
 
+**Details pane.** Hover the line in the desktop app and click **Details**, or run `/session-details` anywhere, for the line spelled out in a pane: the context by category (the rows `/context` lists), each usage limit with its exact reset time, when the prompt cache goes cold, the cost, the branch with its folder, and the running agents. It follows the session live (`hooks/features/details.ts`, `hooks/details.ts`).
+
+**The dog.** On the desktop a pixel dog sits at the line's left and follows the session as it reports itself (`session.state`): she listens while you type, looks up at you with a `?` while Claude waits on your answer (a permission prompt, a question), works while the session is busy (a turn or a background agent), cheers for a moment when a turn ends with an answer, and dozes otherwise (`hooks/features/mascot.ts`, `hooks/mascot.ts`).
+
 Usage numbers are read when the session starts and updated after each turn; the 5-hour countdown ticks every minute. Numbers keep a fixed width (`05%`, `07m`, `1h20m`, `$0.00`) so the line doesn't shift. Until the first response, a new session shows the line with empty bars and zeros (`00m`, `00%`, `0h00m`, `--- -:-- --`, `$0.00`).
 
 **How the cache countdown works.** Each response from the main conversation restarts the prompt cache's timer, and the bar stays full while a turn runs. The TTL follows Claude Code's own rule: `CLAUDE_CODE_PROMPT_CACHE_TTL`, then the `promptCacheTtl` setting, then **1 hour** on a Claude subscription within its usage limits and **5 minutes** on an API key, Bedrock or Vertex. The countdown keeps running while the session sits idle (re-checked every 15 seconds against the clock, so it's right after the Mac wakes too), and the last-refresh time is saved per session, so a restarted or resumed session picks it back up. It's an estimate from the client side: the API doesn't report when an entry expires. The agent count refreshes when a subagent starts and when a turn ends, and every 2 seconds while any are running.
@@ -101,6 +105,8 @@ leo_claude_mod/
 │   └── features/
 │       ├── usage.ts             cache countdown, context %, usage limits and resets, cost, alerts
 │       ├── git.ts               current branch, worktree or not
+│       ├── details.ts           the details pane and /session-details
+│       ├── mascot.ts            the dog's mood, from the session's state
 │       └── activity.ts          running subagents
 ├── docs/preview.png             the picture above, drawn by scripts/preview.ts
 ├── scripts/preview.ts           draws docs/preview.png from the plugin's own code (bun scripts/preview.ts)

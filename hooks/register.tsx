@@ -1,8 +1,10 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Git, Limit, Mood, Percent, Usd } from '../types'
+import type { ContextDetail, Git, Limit, Mood, Percent, Usd } from '../types'
+import { cacheText, limitResetText, tokensLabel } from './details'
 import { agentsLabel, registerActivity } from './features/activity'
+import { DETAILS_PANE, openDetails, registerDetails } from './features/details'
 import { branchLabel } from './features/git'
 import { registerMascot } from './features/mascot'
 import { cacheMeter, costColor, costLabel, registerUsage, usageMeters } from './features/usage'
@@ -21,6 +23,11 @@ const mascotMood = atom({ plugin: 'leo-mods', key: 'mascotMood' } as const, 'idl
 const mascotFrame = atom({ plugin: 'leo-mods', key: 'mascotFrame' } as const, 0)
 const nowMs = atom({ plugin: 'leo-mods', key: 'nowMs' } as const, 0)
 const git = atom({ plugin: 'leo-mods', key: 'git' } as const, null as Git)
+const contextDetail = atom({ plugin: 'leo-mods', key: 'contextDetail' } as const, null as ContextDetail)
+const cacheAt = atom({ plugin: 'leo-mods', key: 'cacheAt' } as const, null as number | null)
+
+// The details pane's bars, wider than the line's.
+const PANE_BAR_PX = 300
 
 // What the line shows: the summary (git branch, cost, agents) and
 // the meters (cache, context, 5h, week).
@@ -56,6 +63,7 @@ export const register: Register = on => {
   registerUsage(on)
   registerActivity(on)
   registerMascot(on)
+  registerDetails(on)
 
   // The terminal draws a mod's footer labels, so there the line is one label:
   // "⎇ main · 2 agents · context ▰▰▱▱▱ 42% · 5h ▰▱▱▱▱ 23% · $0.13".
@@ -88,23 +96,92 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Box, Svg } = $.ui.resolve(e)
+    const { Box, Button, Svg } = $.ui.resolve(e)
     const { summary } = line
     const mood = await read($, mascotMood)
     const frame = await read($, mascotFrame)
     const size = summarySize(summary)
 
     return (
-      <Box justifyContent="space-between" alignItems="center" gap={3}>
+      // Keyed, so hovering anywhere on the line reveals its Details button.
+      <Box key="leo-line" justifyContent="space-between" alignItems="center" gap={3}>
         <Box alignItems="center" gap={2}>
           <Svg source={svgMascot(mood, frame)} alt={`Mascot, ${MOOD_LABEL[mood]}`} width={MASCOT_WIDTH} height={MASCOT_HEIGHT} />
           <Svg source={svgSummary(summary)} alt={summaryText(summary)} width={size.width} height={size.height} />
+          <Box display="none" hover={{ display: 'flex' }}>
+            <Button key="details" plain dimColor onPress={() => openDetails($)}>
+              Details
+            </Button>
+          </Box>
         </Box>
         <Box alignItems="center" gap={2} flexShrink={0}>
           {line.meters.map(m => (
             <Svg key={m.name} source={svgMeter(m)} alt={meterAlt(m)} {...meterSize(m)} />
           ))}
         </Box>
+      </Box>
+    )
+  })
+  // The details pane: each number of the line spelled out, with what's behind
+  // it. SVG bars on the desktop, text bars in the terminal.
+  on('ui.render', { component: 'Pane', requestId: DETAILS_PANE }, async ($, e) => {
+    const elements = $.ui.resolve(e)
+    const { Box, Text } = elements
+    const Svg = 'Svg' in elements ? elements.Svg : null
+    const now = await read($, nowMs)
+    const detail = await read($, contextDetail)
+    const windows = await read($, limits)
+    const repo = await read($, git)
+    const cost = (await read($, costUsd)) ?? 0
+    const agents = agentsLabel(await read($, runningAgents))
+    const cache = cacheText(await read($, cacheAt), await read($, cacheTtlMs), await read($, cacheLeftMs))
+
+    const bar = (m: Meter) =>
+      Svg === null ? (
+        <Text key={m.name}>{[m.name.padEnd(8), textMeter(m.percent), meterText(m), m.detail].filter(Boolean).join(' ')}</Text>
+      ) : (
+        <Svg key={m.name} source={svgMeter(m, PANE_BAR_PX)} alt={meterAlt(m)} width={PANE_BAR_PX} height={meterSize(m).height} />
+      )
+    const section = (title: string, ...rows: unknown[]) => (
+      <Box key={title} flexDirection="column" marginBottom={1}>
+        <Text bold>{title}</Text>
+        {rows as never}
+      </Box>
+    )
+    const limitBars = usageMeters(null, windows, now).map((m, i) => ({ ...m, detail: limitResetText(windows[i]!, now) }))
+
+    return (
+      <Box flexDirection="column">
+        {section(
+          'Context',
+          detail === null ? (
+            <Text dimColor>No response yet.</Text>
+          ) : (
+            bar({ name: 'context', percent: (await read($, contextPercent)) ?? (detail.tokens / detail.window) * 100, detail: `${tokensLabel(detail.tokens)} / ${tokensLabel(detail.window)} tokens` })
+          ),
+          ...(detail?.categories ?? []).map(c => (
+            <Box key={c.name} gap={1}>
+              <Text color={c.color}>■</Text>
+              <Text>{c.name}</Text>
+              <Text dimColor>{tokensLabel(c.tokens)}</Text>
+            </Box>
+          )),
+        )}
+        {section('Usage limits', ...(limitBars.length === 0 ? [<Text dimColor>None: not on a subscription.</Text>] : limitBars.map(bar)))}
+        {section('Prompt cache', <Text>{cache}</Text>)}
+        {section(
+          'Cost',
+          <Text>
+            <Text bold color={costColor(cost)}>{costLabel(cost)}</Text> at API list prices
+          </Text>,
+        )}
+        {repo !== null &&
+          section(
+            'Git',
+            <Text color={repo.worktree ? '#fb923c' : undefined}>{branchText({ branch: repo.branch, worktree: repo.worktree })}</Text>,
+            <Text dimColor>{repo.root}</Text>,
+          )}
+        {agents !== null && section('Agents', <Text>{agents} running</Text>)}
       </Box>
     )
   })
