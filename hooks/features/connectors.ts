@@ -14,6 +14,16 @@ export function registerConnectors(on: On) {
     const server = /^mcp__(.+?)__/.exec(e.tool)?.[1]
     const origin = e.mcpServer?.origin
 
+    // Temporary: what the engine says of each MCP server's first tool, to find
+    // why connectors don't show (store key connectorDebug).
+    if (server !== undefined) {
+      const seen = ((await $.store.get('connectorDebug')) ?? {}) as Record<string, unknown>
+
+      if (!(server in seen)) {
+        await $.store.set('connectorDebug', { ...seen, [server]: { tool: e.tool, mcpServer: e.mcpServer ?? null, provider: e.provider, isDeferred: e.isDeferred ?? false } })
+      }
+    }
+
     if (server !== undefined && origin !== undefined && isConnectorId(server) && (await read($, mcpOrigins))[server] !== origin) {
       await update($, mcpOrigins, origins => ({ ...origins, [server]: origin }))
     }
