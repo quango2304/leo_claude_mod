@@ -96,8 +96,10 @@ export const register: Register = on => {
 
   // The desktop app asks for footer labels but doesn't draw them, so there
   // the line goes above the prompt, all SVG (see meters.ts): the dog, then the
-  // branch over the cost and agents, at the left, the meters at
-  // the right.
+  // branch over the cost and agents, at the left, the meters at the right.
+  // Neither side shrinks (an Svg squeezed scales down, the dog to nothing):
+  // where the column is too narrow for both, as beside an open pane, the
+  // meters wrap to a row of their own.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const line = await readLine($)
 
@@ -112,8 +114,8 @@ export const register: Register = on => {
     const size = summarySize(summary)
 
     return (
-      <Box justifyContent="space-between" alignItems="center" gap={3}>
-        <Box alignItems="center" gap={2}>
+      <Box justifyContent="space-between" alignItems="center" flexWrap="wrap" columnGap={3} rowGap={1}>
+        <Box alignItems="center" gap={2} flexShrink={0}>
           {/* Clicking the dog opens the details pane: a see-through Client
               (dogHit.tsx) over her catches the click, as an Svg takes none. */}
           <Box position="relative">
