@@ -2,10 +2,9 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentRow, ContextDetail, Git, Limit, Mood, Percent, Usd } from '../types'
-import { agentStatusText, type ConnectorFacts, listedMcp, modelLabel, tokensLabel } from './details'
+import { agentStatusText, listedMcp, modelLabel, tokensLabel } from './details'
 import { agentsLabel, registerActivity } from './features/activity'
-import { registerConnectors } from './features/connectors'
-import { DETAILS_PANE, openDetails, registerDetails } from './features/details'
+import { DETAILS_PANE, isDetailsOpen, openDetails, registerDetails } from './features/details'
 import { branchLabel } from './features/git'
 import { registerMascot } from './features/mascot'
 import { cacheMeter, costColor, costLabel, registerUsage, usageMeters } from './features/usage'
@@ -27,7 +26,7 @@ const git = atom({ plugin: 'leo-mods', key: 'git' } as const, null as Git)
 const contextDetail = atom({ plugin: 'leo-mods', key: 'contextDetail' } as const, null as ContextDetail)
 const agents = atom({ plugin: 'leo-mods', key: 'agents' } as const, [] as AgentRow[])
 const mcpOpen = atom({ plugin: 'leo-mods', key: 'mcpOpen' } as const, [] as string[])
-const connectors = atom({ plugin: 'leo-mods', key: 'connectors' } as const, {} as Record<string, ConnectorFacts>)
+const connectorNames = atom({ plugin: 'leo-mods', key: 'connectorNames' } as const, {} as Record<string, string>)
 
 // The details pane's bars, wider than the line's.
 const PANE_BAR_PX = 300
@@ -72,7 +71,6 @@ export const register: Register = on => {
   registerActivity(on)
   registerMascot(on)
   registerDetails(on)
-  registerConnectors(on)
 
   // The terminal draws a mod's footer labels, so there the line is one label:
   // "⎇ main · 2 agents · context ▰▰▱▱▱ 42% · 5h ▰▱▱▱▱ 23% · $0.13".
@@ -165,9 +163,7 @@ export const register: Register = on => {
     const data = e.data as { open?: string } | null
 
     if (e.element === DOG_HIT && data?.open === 'details') {
-      const panes = await $.ui.panes()
-
-      if (panes.some(pane => pane.id === DETAILS_PANE)) {
+      if (await isDetailsOpen($)) {
         await $.ui.close({ id: DETAILS_PANE })
       } else {
         await openDetails($)
@@ -189,7 +185,7 @@ export const register: Register = on => {
     const rows = await read($, agents)
     const percent = await read($, contextPercent)
     const open = await read($, mcpOpen)
-    const servers = detail === null ? [] : listedMcp(detail.mcp, await read($, connectors))
+    const servers = detail === null ? [] : listedMcp(detail.mcp, await read($, connectorNames))
     const { Button } = elements
 
     const section = (title: string, ...body: unknown[]) => (

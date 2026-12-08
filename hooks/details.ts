@@ -1,4 +1,6 @@
-import type { McpServer } from '../types'
+import type { SessionContextUsage } from 'claude-code'
+
+import type { ContextDetail, McpServer } from '../types'
 
 // The details pane's words (features/details.ts opens it, register.tsx draws
 // it): token counts, model names, how long an agent has been at it, and the
@@ -44,12 +46,6 @@ export function isConnectorId(server: string) {
   return CONNECTOR_ID.test(server)
 }
 
-// "grafana.com" for "https://mcp.grafana.com": a connector's address, as its
-// name. A port stays; a leading "mcp." goes.
-export function connectorLabel(origin: string) {
-  return origin.replace(/^[a-z]+:\/\//, '').replace(/^mcp\./, '')
-}
-
 // The words in a tool's description that may name its maker: capitalized
 // inside a sentence ("... from Context7", "... in Grafana"), not opening one
 // ("Returns ..."), not an acronym ("API"), not a word any text capitalizes.
@@ -88,12 +84,33 @@ export function connectorName(toolWords: Readonly<Record<string, readonly string
   return best?.[0] ?? null
 }
 
-export type ListedMcp = McpServer & { key: string; connector: boolean }
+// Each connector's likely name, by its server id, from the session's tools
+// ($.tool.list): those of a server named by an id are a connector's.
+export function connectorNamesOf(tools: readonly { name: string; description: string }[]) {
+  const byServer = new Map<string, Record<string, string[]>>()
 
-// What the pane knows of a connector: its address, where the engine gives one
-// (a connector the desktop app relays has none), and the name words of each of
-// its tools' descriptions.
-export type ConnectorFacts = { origin?: string; words: Record<string, string[]> }
+  for (const tool of tools) {
+    const [, server, name] = /^mcp__(.+?)__(.+)$/.exec(tool.name) ?? []
+
+    if (server !== undefined && name !== undefined && isConnectorId(server)) {
+      byServer.set(server, { ...byServer.get(server), [name]: nameWords(tool.description) })
+    }
+  }
+
+  const names: Record<string, string> = {}
+
+  for (const [server, words] of byServer) {
+    const name = connectorName(words)
+
+    if (name !== null) {
+      names[server] = name
+    }
+  }
+
+  return names
+}
+
+export type ListedMcp = McpServer & { key: string; connector: boolean }
 
 // "claude_code_ios_simulator" for "Claude_Code_iOS_Simulator", "query_docs"
 // for "query-docs", "get_dashboard" for "getDashboard": one style for every
@@ -106,9 +123,9 @@ export function snakeCase(name: string) {
 }
 
 // The servers the pane lists, their names and their tools' in snake_case. A
-// connector goes by the name its tools' descriptions give it, else its
-// address, else the start of its id (features/connectors.ts gathers these).
-export function listedMcp(servers: readonly McpServer[], connectors: Readonly<Record<string, ConnectorFacts>>): ListedMcp[] {
+// connector goes by the name its tools' descriptions give it (connectorNamesOf),
+// else the start of its id.
+export function listedMcp(servers: readonly McpServer[], connectorNames: Readonly<Record<string, string>>): ListedMcp[] {
   return servers.map(server => {
     const named = { ...server, key: server.name, toolNames: server.toolNames.map(snakeCase).sort((a, b) => a.localeCompare(b)) }
 
@@ -116,10 +133,53 @@ export function listedMcp(servers: readonly McpServer[], connectors: Readonly<Re
       return { ...named, name: snakeCase(server.name), connector: false }
     }
 
-    const facts = connectors[server.name]
-    const guess = facts === undefined ? null : connectorName(facts.words)
-    const name = guess !== null ? snakeCase(guess) : facts?.origin !== undefined ? connectorLabel(facts.origin) : server.name.slice(0, 8)
+    const guess = connectorNames[server.name]
 
-    return { ...named, name, connector: true }
+    return { ...named, name: guess === undefined ? server.name.slice(0, 8) : snakeCase(guess), connector: true }
   })
+}
+
+// The tokens behind the context meter, by category, for the details pane:
+// the rows /context lists, but tool schemas loaded on demand (they take no
+// room until used) and empty ones. Null until the first response.
+export function contextDetailOf(context: SessionContextUsage): ContextDetail {
+  const breakdown = context.breakdown
+
+  if (context.tokens === undefined) {
+    return null
+  }
+
+  if (breakdown === undefined || breakdown.rawMaxTokens <= 0) {
+    return { tokens: context.tokens, window: context.window, categories: [], mcp: [] }
+  }
+
+  const categories = breakdown.categories.filter(c => !c.isDeferred && c.tokens > 0).map(c => ({ name: c.name, tokens: c.tokens, color: c.color }))
+
+  return { tokens: breakdown.totalTokens, window: breakdown.maxTokens, categories, mcp: mcpServers(breakdown.mcpTools ?? []) }
+}
+
+// The MCP servers the context carries tools of, from /context's tool rows:
+// every connected server lists its tools there, loaded or deferred. Most
+// tools first. Left out: the desktop app's own (ccd_...). A claude.ai
+// connector comes under its id; listedMcp names it.
+export function mcpServers(tools: readonly { name: string; serverName: string; tokens: number; isLoaded: boolean }[]): McpServer[] {
+  const byName = new Map<string, McpServer>()
+
+  for (const tool of tools) {
+    if (tool.serverName.startsWith('ccd_')) {
+      continue
+    }
+
+    const server = byName.get(tool.serverName) ?? { name: tool.serverName, tools: 0, loaded: 0, tokens: 0, toolNames: [] }
+    const prefix = `mcp__${tool.serverName}__`
+    server.tools += 1
+    server.loaded += tool.isLoaded ? 1 : 0
+    server.tokens += tool.tokens
+    server.toolNames.push(tool.name.startsWith(prefix) ? tool.name.slice(prefix.length) : tool.name)
+    byName.set(tool.serverName, server)
+  }
+
+  return [...byName.values()]
+    .map(server => ({ ...server, toolNames: server.toolNames.sort((a, b) => a.localeCompare(b)) }))
+    .sort((a, b) => b.tools - a.tools || a.name.localeCompare(b.name))
 }

@@ -5,10 +5,10 @@ import { mock } from 'claude-code/testing'
 // git commands as `repo` says at the time they run: a repository on its
 // branch, in a linked worktree or the main checkout; null, none. `opened`
 // lists the panes the plugin asked for, `closed` those it closed. `mcpTools`
-// are the MCP tools the context breakdown lists.
+// are the MCP tools the context breakdown and the tool list hold.
 export type Repo = { branch: string; worktree: boolean } | null
 
-export function fakeEngine(on: On, repo: Repo, mcpTools: readonly { name: string; serverName: string; tokens: number; isLoaded: boolean }[] = []) {
+export function fakeEngine(on: On, repo: Repo, mcpTools: readonly { name: string; serverName: string; tokens: number; isLoaded: boolean; description?: string }[] = []) {
   const clock = mock.clock(on)
   const opened: string[] = []
   const closed: string[] = []
@@ -17,7 +17,10 @@ export function fakeEngine(on: On, repo: Repo, mcpTools: readonly { name: string
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({
     value: {
-      context: { window: 200_000, ...(mcpTools.length === 0 ? {} : { tokens: 1000, breakdown: { totalTokens: 1000, maxTokens: 200_000, categories: [], mcpTools } }) },
+      context: {
+        window: 200_000,
+        ...(mcpTools.length === 0 ? {} : { tokens: 1000, breakdown: { totalTokens: 1000, maxTokens: 200_000, rawMaxTokens: 200_000, percentage: 0.5, categories: [], mcpTools } }),
+      },
       rateLimits: [],
     } as never,
   }))
@@ -28,6 +31,7 @@ export function fakeEngine(on: On, repo: Repo, mcpTools: readonly { name: string
 
     return { value: { isPlaced: true } as never }
   })
+  on('tool.list', () => ({ value: mcpTools.map(t => ({ name: t.name, description: t.description ?? '', mcp: true })) as never }))
   on('ui.close', (_, e) => {
     closed.push(e.id)
 

@@ -1,8 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { agentStatusText, connectorLabel, connectorName, listedMcp, modelLabel, nameWords, snakeCase, tokensLabel } from '../hooks/details'
+import { agentStatusText, connectorName, connectorNamesOf, contextDetailOf, listedMcp, mcpServers, modelLabel, nameWords, snakeCase, tokensLabel } from '../hooks/details'
 import { agentRowsOf } from '../hooks/features/activity'
-import { contextDetailOf, mcpServers } from '../hooks/features/usage'
 import { fakeEngine } from './engine'
 
 const MINUTE = 60_000
@@ -75,7 +74,7 @@ test('MCP names read in snake_case', () => {
 })
 
 // A claude.ai connector goes by its id: the pane names it by what its tools'
-// descriptions call it, else its address, else the start of its id.
+// descriptions call it, else the start of its id.
 test('connectors are named from their tools', () => {
   const ID = '1a59c906-04da-521d-bda7-7f71b9f9e01c'
   const servers = [
@@ -89,12 +88,18 @@ test('connectors are named from their tools', () => {
   expect(connectorName({ a: ['Context7'], b: ['Context7'] })).toBe('Context7')
   expect(connectorName({ a: ['Stripe'], b: [] })).toBe(null)
   expect(connectorName({ only: ['Notion'] })).toBe('Notion')
-  expect(connectorLabel('https://mcp.context7.com')).toBe('context7.com')
+  expect(
+    connectorNamesOf([
+      { name: `mcp__${ID}__query-docs`, description: 'Retrieves docs from Context7.' },
+      { name: `mcp__${ID}__resolve-library-id`, description: 'Returns a Context7-compatible library ID.' },
+      { name: 'mcp__grafana__query', description: 'Queries Grafana.' },
+      { name: 'Bash', description: 'Runs a command in Bash.' },
+    ]),
+  ).toEqual({ [ID]: 'Context7' })
 
-  const names = (facts: Parameters<typeof listedMcp>[1]) => listedMcp(servers, facts).map(s => [s.key, s.name, s.connector])
+  const names = (known: Record<string, string>) => listedMcp(servers, known).map(s => [s.key, s.name, s.connector])
   expect(names({})).toEqual([['grafana', 'grafana', false], [ID, '1a59c906', true]])
-  expect(names({ [ID]: { origin: 'https://mcp.context7.com', words: {} } })[1]).toEqual([ID, 'context7.com', true])
-  expect(names({ [ID]: { origin: 'https://mcp.context7.com', words: { a: ['Context7'], b: ['Context7'] } } })[1]).toEqual([ID, 'context7', true])
+  expect(names({ [ID]: 'Context7' })[1]).toEqual([ID, 'context7', true])
 })
 
 // The pane lists /context's rows, but deferred tool schemas and empty rows.
@@ -168,6 +173,7 @@ test('an MCP server opens to its tools', async ($, on) => {
   on('agent.list', () => ({ value: [] as never }))
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
   await $.turn.complete({ answer: 'Done.', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' })
+  await $.command.run({ command: 'session-details', args: '' } as never)
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
@@ -181,27 +187,21 @@ test('an MCP server opens to its tools', async ($, on) => {
   }
 })
 
-// The engine describes a connector's tools: the pane names the connector by
-// what their descriptions call it.
-test('a described connector shows in the pane', async ($, on) => {
+// Nothing for the pane is worked out while it's closed; as it opens, its MCP
+// list comes in, a connector named by what its tools' descriptions call it.
+test('the pane works out its list as it opens', async ($, on) => {
   const ID = '1a59c906-04da-521d-bda7-7f71b9f9e01c'
-  const { clock } = fakeEngine(on, { branch: 'main', worktree: false }, [{ name: `mcp__${ID}__query-docs`, serverName: ID, tokens: 300, isLoaded: false }])
+  fakeEngine(on, { branch: 'main', worktree: false }, [
+    { name: `mcp__${ID}__query-docs`, serverName: ID, tokens: 300, isLoaded: false, description: 'Retrieves up-to-date documentation and code examples from Context7.' },
+  ])
   on('turn.complete', () => ({ text: '' }))
   on('agent.list', () => ({ value: [] as never }))
-  on('tool.describe', (_, e) => ({ description: e.description }))
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
   await $.turn.complete({ answer: 'Done.', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' })
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await ui.find({ key: `mcp:${ID}` }))?.props.label).toBe('1a59c906')
-  await $.tool.describe({
-    tool: `mcp__${ID}__query-docs`,
-    description: 'Retrieves up-to-date documentation and code examples from Context7.',
-    provider: { plugin: `mcp:${ID}`, tier: 'user' },
-    mcpServer: { type: 'sdk' },
-  } as never)
-  // What the descriptions say is written once they're all in.
-  await clock.advance(1000)
+  expect(await ui.find({ key: `mcp:${ID}` })).toBeUndefined()
+  await $.command.run({ command: 'session-details', args: '' } as never)
   expect((await ui.find({ key: `mcp:${ID}` }))?.props.label).toBe('context7')
   await ui.press({ key: `mcp:${ID}` })
   expect((await ui.find({ type: 'Text', text: 'query_docs' }))?.text).toBe('query_docs')

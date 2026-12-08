@@ -1,9 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, SessionContextUsage, SessionUsage, Timer } from 'claude-code'
 
-import type { ContextDetail, Limit, McpServer, Percent, Usd } from '../../types'
+import type { Limit, Percent, Usd } from '../../types'
 import type { Meter } from '../meters'
-import { registerDetailsCommand } from './details'
+import { isDetailsOpen, refreshDetails, registerDetailsCommand } from './details'
 import { refreshGit } from './git'
 import { noteTurnStart } from './mascot'
 
@@ -17,7 +17,6 @@ const cacheAt = atom({ plugin: 'leo-mods', key: 'cacheAt' } as const, null as nu
 const cacheTtlMs = atom({ plugin: 'leo-mods', key: 'cacheTtlMs' } as const, null as number | null)
 const cacheLeftMs = atom({ plugin: 'leo-mods', key: 'cacheLeftMs' } as const, null as number | null)
 const nowMs = atom({ plugin: 'leo-mods', key: 'nowMs' } as const, 0)
-const contextDetail = atom({ plugin: 'leo-mods', key: 'contextDetail' } as const, null as ContextDetail)
 
 // The cache timestamp also goes to $.store, per session, so a restarted or
 // resumed session still knows when its cache was last refreshed.
@@ -213,52 +212,6 @@ export function contextFill(context: SessionContextUsage): Percent {
   return context.percent ?? null
 }
 
-// The tokens behind the context meter, by category, for the details pane:
-// the rows /context lists, but tool schemas loaded on demand (they take no
-// room until used) and empty ones. Null until the first response.
-export function contextDetailOf(context: SessionContextUsage): ContextDetail {
-  const breakdown = context.breakdown
-
-  if (context.tokens === undefined) {
-    return null
-  }
-
-  if (breakdown === undefined || breakdown.rawMaxTokens <= 0) {
-    return { tokens: context.tokens, window: context.window, categories: [], mcp: [] }
-  }
-
-  const categories = breakdown.categories.filter(c => !c.isDeferred && c.tokens > 0).map(c => ({ name: c.name, tokens: c.tokens, color: c.color }))
-
-  return { tokens: breakdown.totalTokens, window: breakdown.maxTokens, categories, mcp: mcpServers(breakdown.mcpTools ?? []) }
-}
-
-// The MCP servers the context carries tools of, from /context's tool rows:
-// every connected server lists its tools there, loaded or deferred. Most
-// tools first. Left out: the desktop app's own (ccd_...). A claude.ai
-// connector comes under its id; the pane names it by its address
-// (hooks/details.ts listedMcp).
-export function mcpServers(tools: readonly { name: string; serverName: string; tokens: number; isLoaded: boolean }[]): McpServer[] {
-  const byName = new Map<string, McpServer>()
-
-  for (const tool of tools) {
-    if (tool.serverName.startsWith('ccd_')) {
-      continue
-    }
-
-    const server = byName.get(tool.serverName) ?? { name: tool.serverName, tools: 0, loaded: 0, tokens: 0, toolNames: [] }
-    const prefix = `mcp__${tool.serverName}__`
-    server.tools += 1
-    server.loaded += tool.isLoaded ? 1 : 0
-    server.tokens += tool.tokens
-    server.toolNames.push(tool.name.startsWith(prefix) ? tool.name.slice(prefix.length) : tool.name)
-    byName.set(tool.serverName, server)
-  }
-
-  return [...byName.values()]
-    .map(server => ({ ...server, toolNames: server.toolNames.sort((a, b) => a.localeCompare(b)) }))
-    .sort((a, b) => b.tools - a.tools || a.name.localeCompare(b.name))
-}
-
 // The breakdown costs no request ('summary' estimates locally); without a
 // session bound it comes back absent and the meter falls back to the engine's
 // percentage.
@@ -273,14 +226,17 @@ async function readContext($: EngineInterface, fallback: SessionContextUsage): P
 async function store($: EngineInterface, usage: Omit<SessionUsage, 'startedAt'>) {
   const context = await readContext($, usage.context)
   const percent = contextFill(context)
-  const detail = contextDetailOf(context)
   const windows: Limit[] = usage.rateLimits.map(w => ({ ...w }))
   const total = usage.cost?.usd ?? null
 
   await update($, contextPercent, () => percent)
-  await update($, contextDetail, () => detail)
   await update($, limits, () => windows)
   await update($, costUsd, () => total)
+
+  // The details pane's numbers are worked out only while it's open.
+  if (await isDetailsOpen($)) {
+    await refreshDetails($, context)
+  }
 }
 
 export function registerUsage(on: On) {

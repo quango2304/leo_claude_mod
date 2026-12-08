@@ -39,8 +39,8 @@ declare module 'claude-code' {
       agents: AgentRow[]
       // The MCP servers whose tools the details pane lists, opened by a click.
       mcpOpen: string[]
-      // What names a claude.ai connector, by its MCP server's id.
-      connectors: Record<string, { origin?: string; words: Record<string, string[]> }>
+      // A claude.ai connector's likely name, by its MCP server's id.
+      connectorNames: Record<string, string>
     }
   }
 }
