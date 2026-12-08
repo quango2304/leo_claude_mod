@@ -27,7 +27,7 @@ The desktop app doesn't draw a mod's footer labels, so there the line goes above
 
 Each bar has its own color (context blue, 5h violet, week teal), then turns amber from 50% and red from 80% (`hooks/meters.ts`).
 
-**Details pane.** Click the dog in the desktop app (click her again to close it), or run `/session-details` anywhere, for what the line doesn't show: the context by category (the rows `/context` lists), the session's agents (type, model, what each is doing, how long it has run, its tokens), and the MCP servers connected (their tools, how many are loaded, their schemas' tokens; click one to list its tools; every server's and tool's name reads in snake_case, `claude_code_ios_simulator`). A claude.ai connector comes to a plugin under its id, not the name the app shows, so it is listed by its address (`grafana.com` for `https://mcp.grafana.com`, `hooks/features/connectors.ts`), and left out until the engine has described its tools; the desktop app's own `ccd_*` servers are left out. It follows the session live (`hooks/features/details.ts`, `hooks/details.ts`; the click lands on a see-through `Client` over the dog, `hooks/dogHit.tsx`, since an SVG takes no presses).
+**Details pane.** Click the dog in the desktop app (click her again to close it), or run `/session-details` anywhere, for what the line doesn't show: the context by category (the rows `/context` lists), the session's agents (type, model, what each is doing, how long it has run, its tokens), and the MCP servers connected (their tools, how many are loaded, their schemas' tokens; click one to list its tools; every server's and tool's name reads in snake_case, `claude_code_ios_simulator`). A claude.ai connector comes to a plugin under its id, not the name the app shows, and the desktop app relays it with no address, so its name is guessed from its tools' descriptions: the word most of them capitalize mid-sentence (`context7` from "... from Context7"), else its address where the engine gives one, else the start of its id (`hooks/features/connectors.ts`); the desktop app's own `ccd_*` servers are left out. It follows the session live (`hooks/features/details.ts`, `hooks/details.ts`; the click lands on a see-through `Client` over the dog, `hooks/dogHit.tsx`, since an SVG takes no presses).
 
 **The dog.** On the desktop a pixel dog sits at the line's left and follows the session as it reports itself (`session.state`): she listens while you type, looks up at you with a `?` while Claude waits on your answer (a permission prompt, a question), works while the session is busy (a turn or a background agent), cheers for a moment when a turn ends with an answer, and dozes otherwise (`hooks/features/mascot.ts`, `hooks/mascot.ts`).
 
@@ -107,7 +107,7 @@ leo_claude_mod/
 │   └── features/
 │       ├── usage.ts             cache countdown, context %, usage limits and resets, cost, alerts
 │       ├── git.ts               current branch, worktree or not
-│       ├── connectors.ts        names claude.ai connectors by their address
+│       ├── connectors.ts        guesses claude.ai connectors' names from their tools
 │       ├── details.ts           the details pane and /session-details
 │       ├── mascot.ts            the dog's mood, from the session's state
 │       └── activity.ts          running subagents

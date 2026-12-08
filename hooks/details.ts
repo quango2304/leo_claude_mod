@@ -50,7 +50,50 @@ export function connectorLabel(origin: string) {
   return origin.replace(/^[a-z]+:\/\//, '').replace(/^mcp\./, '')
 }
 
+// The words in a tool's description that may name its maker: capitalized
+// inside a sentence ("... from Context7", "... in Grafana"), not opening one
+// ("Returns ..."), not an acronym ("API"), not a word any text capitalizes.
+const NOT_NAMES = new Set(['Markdown', 'English', 'Note', 'Example', 'Optional', 'Required', 'Default', 'True', 'False', 'None'])
+
+export function nameWords(description: string) {
+  const words = new Set<string>()
+
+  for (const sentence of description.split(/[.!?:;\n]+(?:\s|$)|\n/)) {
+    const tokens = sentence.split(/[^A-Za-z0-9]+/).filter(Boolean)
+
+    for (const token of tokens.slice(1)) {
+      if (token.length >= 3 && /^[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*$/.test(token) && !NOT_NAMES.has(token)) {
+        words.add(token)
+      }
+    }
+  }
+
+  return [...words]
+}
+
+// A connector's likely name: the word most of its tools' descriptions name
+// (in two of them at least, where it has two). Null when none does.
+export function connectorName(toolWords: Readonly<Record<string, readonly string[]>>) {
+  const counts = new Map<string, number>()
+
+  for (const words of Object.values(toolWords)) {
+    for (const word of words) {
+      counts.set(word, (counts.get(word) ?? 0) + 1)
+    }
+  }
+
+  const least = Math.min(2, Object.keys(toolWords).length)
+  const [best] = [...counts].filter(([, n]) => n >= least).sort(([a, n], [b, m]) => m - n || b.length - a.length || a.localeCompare(b))
+
+  return best?.[0] ?? null
+}
+
 export type ListedMcp = McpServer & { key: string; connector: boolean }
+
+// What the pane knows of a connector: its address, where the engine gives one
+// (a connector the desktop app relays has none), and the name words of each of
+// its tools' descriptions.
+export type ConnectorFacts = { origin?: string; words: Record<string, string[]> }
 
 // "claude_code_ios_simulator" for "Claude_Code_iOS_Simulator", "query_docs"
 // for "query-docs", "get_dashboard" for "getDashboard": one style for every
@@ -62,19 +105,21 @@ export function snakeCase(name: string) {
     .toLowerCase()
 }
 
-// The servers the pane lists, their names and their tools' in snake_case: a
-// connector under its address (features/connectors.ts records it), and left
-// out while that isn't known.
-export function listedMcp(servers: readonly McpServer[], origins: Readonly<Record<string, string>>): ListedMcp[] {
-  return servers.flatMap<ListedMcp>(server => {
+// The servers the pane lists, their names and their tools' in snake_case. A
+// connector goes by the name its tools' descriptions give it, else its
+// address, else the start of its id (features/connectors.ts gathers these).
+export function listedMcp(servers: readonly McpServer[], connectors: Readonly<Record<string, ConnectorFacts>>): ListedMcp[] {
+  return servers.map(server => {
     const named = { ...server, key: server.name, toolNames: server.toolNames.map(snakeCase).sort((a, b) => a.localeCompare(b)) }
 
     if (!isConnectorId(server.name)) {
-      return [{ ...named, name: snakeCase(server.name), connector: false }]
+      return { ...named, name: snakeCase(server.name), connector: false }
     }
 
-    const origin = origins[server.name]
+    const facts = connectors[server.name]
+    const guess = facts === undefined ? null : connectorName(facts.words)
+    const name = guess !== null ? snakeCase(guess) : facts?.origin !== undefined ? connectorLabel(facts.origin) : server.name.slice(0, 8)
 
-    return origin === undefined ? [] : [{ ...named, name: connectorLabel(origin), connector: true }]
+    return { ...named, name, connector: true }
   })
 }

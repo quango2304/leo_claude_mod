@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { agentStatusText, connectorLabel, listedMcp, modelLabel, snakeCase, tokensLabel } from '../hooks/details'
+import { agentStatusText, connectorLabel, connectorName, listedMcp, modelLabel, nameWords, snakeCase, tokensLabel } from '../hooks/details'
 import { agentRowsOf } from '../hooks/features/activity'
 import { contextDetailOf, mcpServers } from '../hooks/features/usage'
 import { fakeEngine } from './engine'
@@ -74,22 +74,27 @@ test('MCP names read in snake_case', () => {
   ])
 })
 
-// A claude.ai connector goes by its id: the pane names it by its address,
-// and leaves it out until that is known.
-test('connectors are named by their address', () => {
+// A claude.ai connector goes by its id: the pane names it by what its tools'
+// descriptions call it, else its address, else the start of its id.
+test('connectors are named from their tools', () => {
   const ID = '1a59c906-04da-521d-bda7-7f71b9f9e01c'
   const servers = [
     { name: 'grafana', tools: 2, loaded: 1, tokens: 500, toolNames: [] },
-    { name: ID, tools: 1, loaded: 0, tokens: 100, toolNames: ['read'] },
+    { name: ID, tools: 2, loaded: 0, tokens: 100, toolNames: ['query-docs'] },
   ]
 
+  expect(nameWords('Retrieves up-to-date documentation from Context7. Returns JSON. Use the API in Markdown.')).toEqual(['Context7'])
+  expect(nameWords('Run a PromQL query against Prometheus in Grafana Cloud.')).toEqual(['PromQL', 'Prometheus', 'Grafana', 'Cloud'])
+  expect(connectorName({ a: ['Grafana', 'Prometheus'], b: ['Grafana', 'Loki'], c: ['Grafana'] })).toBe('Grafana')
+  expect(connectorName({ a: ['Context7'], b: ['Context7'] })).toBe('Context7')
+  expect(connectorName({ a: ['Stripe'], b: [] })).toBe(null)
+  expect(connectorName({ only: ['Notion'] })).toBe('Notion')
   expect(connectorLabel('https://mcp.context7.com')).toBe('context7.com')
-  expect(connectorLabel('https://api.example.com:8443')).toBe('api.example.com:8443')
-  expect(listedMcp(servers, {}).map(s => s.name)).toEqual(['grafana'])
-  expect(listedMcp(servers, { [ID]: 'https://mcp.grafana.com' }).map(s => [s.key, s.name, s.connector])).toEqual([
-    ['grafana', 'grafana', false],
-    [ID, 'grafana.com', true],
-  ])
+
+  const names = (facts: Parameters<typeof listedMcp>[1]) => listedMcp(servers, facts).map(s => [s.key, s.name, s.connector])
+  expect(names({})).toEqual([['grafana', 'grafana', false], [ID, '1a59c906', true]])
+  expect(names({ [ID]: { origin: 'https://mcp.context7.com', words: {} } })[1]).toEqual([ID, 'context7.com', true])
+  expect(names({ [ID]: { origin: 'https://mcp.context7.com', words: { a: ['Context7'], b: ['Context7'] } } })[1]).toEqual([ID, 'context7', true])
 })
 
 // The pane lists /context's rows, but deferred tool schemas and empty rows.
@@ -176,8 +181,8 @@ test('an MCP server opens to its tools', async ($, on) => {
   }
 })
 
-// The engine describes a connector's tools with its address: the pane lists
-// the connector by it.
+// The engine describes a connector's tools: the pane names the connector by
+// what their descriptions call it.
 test('a described connector shows in the pane', async ($, on) => {
   const ID = '1a59c906-04da-521d-bda7-7f71b9f9e01c'
   fakeEngine(on, { branch: 'main', worktree: false }, [{ name: `mcp__${ID}__query-docs`, serverName: ID, tokens: 300, isLoaded: false }])
@@ -188,13 +193,14 @@ test('a described connector shows in the pane', async ($, on) => {
   await $.turn.complete({ answer: 'Done.', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' })
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /context7/ })).toBeUndefined()
+  expect((await ui.find({ key: `mcp:${ID}` }))?.props.label).toBe('1a59c906')
   await $.tool.describe({
     tool: `mcp__${ID}__query-docs`,
-    description: 'Query docs',
+    description: 'Retrieves up-to-date documentation and code examples from Context7.',
     provider: { plugin: `mcp:${ID}`, tier: 'user' },
-    mcpServer: { type: 'claudeai-proxy', origin: 'https://mcp.context7.com' },
+    mcpServer: { type: 'sdk' },
   } as never)
+  expect((await ui.find({ key: `mcp:${ID}` }))?.props.label).toBe('context7')
   await ui.press({ key: `mcp:${ID}` })
   expect((await ui.find({ type: 'Text', text: 'query_docs' }))?.text).toBe('query_docs')
   await ui.unmount()

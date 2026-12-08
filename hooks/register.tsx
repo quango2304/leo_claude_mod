@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentRow, ContextDetail, Git, Limit, Mood, Percent, Usd } from '../types'
-import { agentStatusText, listedMcp, modelLabel, tokensLabel } from './details'
+import { agentStatusText, type ConnectorFacts, listedMcp, modelLabel, tokensLabel } from './details'
 import { agentsLabel, registerActivity } from './features/activity'
 import { registerConnectors } from './features/connectors'
 import { DETAILS_PANE, openDetails, registerDetails } from './features/details'
@@ -27,7 +27,7 @@ const git = atom({ plugin: 'leo-mods', key: 'git' } as const, null as Git)
 const contextDetail = atom({ plugin: 'leo-mods', key: 'contextDetail' } as const, null as ContextDetail)
 const agents = atom({ plugin: 'leo-mods', key: 'agents' } as const, [] as AgentRow[])
 const mcpOpen = atom({ plugin: 'leo-mods', key: 'mcpOpen' } as const, [] as string[])
-const mcpOrigins = atom({ plugin: 'leo-mods', key: 'mcpOrigins' } as const, {} as Record<string, string>)
+const connectors = atom({ plugin: 'leo-mods', key: 'connectors' } as const, {} as Record<string, ConnectorFacts>)
 
 // The details pane's bars, wider than the line's.
 const PANE_BAR_PX = 300
@@ -162,7 +162,7 @@ export const register: Register = on => {
     const rows = await read($, agents)
     const percent = await read($, contextPercent)
     const open = await read($, mcpOpen)
-    const servers = detail === null ? [] : listedMcp(detail.mcp, await read($, mcpOrigins))
+    const servers = detail === null ? [] : listedMcp(detail.mcp, await read($, connectors))
     const { Button } = elements
 
     const section = (title: string, ...body: unknown[]) => (
