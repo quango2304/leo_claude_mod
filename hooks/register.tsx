@@ -10,7 +10,7 @@ import { branchLabel } from './features/git'
 import { registerMascot } from './features/mascot'
 import { cacheMeter, costColor, costLabel, registerUsage, usageMeters } from './features/usage'
 import { MASCOT_HEIGHT, MASCOT_WIDTH, MOOD_LABEL, svgMascot } from './mascot'
-import { branchText, type Meter, meterAlt, meterSize, meterText, PLACEHOLDER_METERS, type Summary, summarySize, summaryText, svgMeter, svgSummary, textMeter } from './meters'
+import { BRANCH_COLOR, branchText, ICON_SIZE, type Meter, meterAlt, meterSize, meterText, PLACEHOLDER_METERS, SUMMARY_GRAY, type Summary, svgBranchMark, svgMeter, textMeter, WORKTREE_COLOR } from './meters'
 
 // The line reads each feature's value through its own atom on the same
 // state key: the engine only follows $ and state reads within one file.
@@ -49,7 +49,7 @@ async function readLine($: EngineInterface): Promise<{ summary: Summary; meters:
   const cost = await read($, costUsd)
   const repo = await read($, git)
   const summary = {
-    branch: repo === null ? null : branchLabel(repo.branch),
+    branch: repo?.branch ?? null,
     worktree: repo?.worktree ?? false,
     cost: cost === null ? '' : costLabel(cost),
     costColor: costColor(cost ?? 0),
@@ -84,8 +84,9 @@ export const register: Register = on => {
     }
 
     const { summary } = line
+    // The terminal's line can't cut a label itself: a long branch is cut here.
     const text = [
-      branchText(summary),
+      branchText({ ...summary, branch: summary.branch === null ? null : branchLabel(summary.branch) }),
       summary.agents,
       ...line.meters.map(m => [m.name, textMeter(m.percent), meterText(m), m.detail].filter(Boolean).join(' ')),
       summary.cost,
@@ -95,11 +96,11 @@ export const register: Register = on => {
   })
 
   // The desktop app asks for footer labels but doesn't draw them, so there
-  // the line goes above the prompt, all SVG (see meters.ts): the dog, then the
-  // branch over the cost and agents, at the left, the meters at the right.
-  // Neither side shrinks (an Svg squeezed scales down, the dog to nothing):
-  // where the column is too narrow for both, as beside an open pane, the
-  // meters wrap to a row of their own.
+  // the line goes above the prompt (see meters.ts): the dog, then the branch
+  // over the cost and agents, at the left, the meters at the right. Only the
+  // summary gives way where the column is narrow, as beside an open pane: its
+  // Text ends in "…"; the dog and the meters are SVGs, which a squeeze would
+  // scale down.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const line = await readLine($)
 
@@ -107,24 +108,46 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Box, Client, Svg } = $.ui.resolve(e)
+    const { Box, Client, Svg, Text } = $.ui.resolve(e)
     const { summary } = line
     const mood = await read($, mascotMood)
     const frame = await read($, mascotFrame)
-    const size = summarySize(summary)
+    const branchColor = summary.worktree ? WORKTREE_COLOR : BRANCH_COLOR
 
     return (
-      <Box justifyContent="space-between" alignItems="center" flexWrap="wrap" columnGap={3} rowGap={1}>
-        <Box alignItems="center" gap={2} flexShrink={0}>
+      <Box justifyContent="space-between" alignItems="center" gap={3}>
+        <Box alignItems="center" gap={2} flexShrink={1} minWidth={0}>
           {/* Clicking the dog opens the details pane: a see-through Client
               (dogHit.tsx) over her catches the click, as an Svg takes none. */}
-          <Box position="relative">
+          <Box position="relative" flexShrink={0}>
             <Svg source={svgMascot(mood, frame)} alt={`Mascot, ${MOOD_LABEL[mood]}`} width={MASCOT_WIDTH} height={MASCOT_HEIGHT} />
             <Box position="absolute" top={0} left={0} width="100%" height="100%">
               <Client key={DOG_HIT} module="./dogHit.tsx" width="100%" height={DOG_HIT_ROWS} />
             </Box>
           </Box>
-          <Svg source={svgSummary(summary)} alt={summaryText(summary)} width={size.width} height={size.height} />
+          <Box key="summary" flexDirection="column" flexShrink={1} minWidth={0}>
+            {summary.branch !== null && (
+              <Box alignItems="center" gap={1} minWidth={0}>
+                <Svg source={svgBranchMark(branchColor)} alt="" width={ICON_SIZE} height={ICON_SIZE} />
+                <Text size="footnote" weight="semibold" color={branchColor} wrap="truncate">
+                  {summary.branch}
+                </Text>
+                {summary.worktree && (
+                  <Box flexShrink={0}>
+                    <Text size="caption" weight="semibold" color={WORKTREE_COLOR}>
+                      worktree
+                    </Text>
+                  </Box>
+                )}
+              </Box>
+            )}
+            <Text size="footnote" tabular wrap="truncate">
+              <Text weight="bold" color={summary.costColor}>
+                {summary.cost}
+              </Text>
+              {summary.agents !== null && <Text color={SUMMARY_GRAY}> · {summary.agents}</Text>}
+            </Text>
+          </Box>
         </Box>
         <Box alignItems="center" gap={2} flexShrink={0}>
           {line.meters.map(m => (

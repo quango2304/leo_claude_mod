@@ -1,6 +1,7 @@
-// How the line is drawn on the desktop: SVG throughout, so every size is ours
-// (the app's Text has one font size). The summary (the git branch over cost
-// and agents) at the left; one SVG per meter, its name (left, in the bar's color)
+// How the line is drawn on the desktop. The summary (the git branch over cost
+// and agents) at the left, in the app's own Text, so a long branch ends in "…"
+// where room runs out rather than scaling down as a squeezed SVG does; one SVG
+// per meter, whose sizes are all ours, its name (left, in the bar's color)
 // and reset time (right) over a rounded bar with the number inside. In the
 // terminal a meter is a row of blocks. Each meter has its own color until it
 // gets high, then amber, then red.
@@ -26,9 +27,6 @@ const GAP = px(3)
 const BAR_HEIGHT = px(13)
 const NUMBER_PX = px(9.5)
 const HEIGHT = LABEL_HEIGHT + GAP + BAR_HEIGHT
-// The summary's two rows, as tall as a meter so the line's edges align.
-const SUMMARY_PX = px(13)
-const SUMMARY_CHAR_PX = px(7.4)
 const CELLS = 5
 const FONT = '-apple-system, BlinkMacSystemFont, system-ui, sans-serif'
 // The reset time's gray, secondary on dark and light backgrounds alike: the
@@ -95,26 +93,19 @@ export function svgMeter(meter: Meter, width?: number) {
   )
 }
 
-// The summary at the line's left. In a git repository the branch is its
-// title (gray, or orange with a "worktree" tag in a linked worktree) over the
-// cost and running agents; outside one, the cost (bold, in its color) over
-// the agents (gray). Its width follows its
-// longer row; text runs from the left edge, so a generous width costs nothing.
+// The summary at the line's left (register.tsx lays it out). In a git
+// repository the branch is its title (gray, or orange with a "worktree" tag in
+// a linked worktree) over the cost and running agents; outside one, the cost
+// (bold, in its color) and the agents (gray).
 export type Summary = { cost: string; costColor: string; agents: string | null; branch: string | null; worktree: boolean }
 
-const BRANCH_COLOR = '#9ca3af'
-const WORKTREE_COLOR = '#fb923c'
-const ICON_SIZE = px(11)
-const ICON_GAP = px(5)
-const TAG_PX = px(9.5)
-const TAG_CHAR_PX = px(5.9)
-const TAG_PAD = px(4.5)
-const TAG_GAP = px(6)
-const TAG_HEIGHT = px(13)
-const TAG = 'worktree'
+export const BRANCH_COLOR = '#9ca3af'
+export const WORKTREE_COLOR = '#fb923c'
+export const SUMMARY_GRAY = LABEL_COLOR
+export const ICON_SIZE = px(11)
 
 // "⎇ main (worktree)", the branch as plain text: the terminal's line and the
-// drawing's alt text.
+// summary's alt text.
 export function branchText(summary: Pick<Summary, 'branch' | 'worktree'>) {
   return summary.branch === null ? null : `⎇ ${summary.branch}${summary.worktree ? ' (worktree)' : ''}`
 }
@@ -123,78 +114,18 @@ export function summaryText(summary: Summary) {
   return [branchText(summary), summary.cost, summary.agents].filter(Boolean).join(' · ')
 }
 
-// How wide a summary row draws, by the kind of each character (in ems of
-// the system font): the tag has to sit right after the branch name, and a
-// name like "feat/login-flow" is mostly narrow letters, far under a flat
-// guess that would push the meters aside.
-function textWidth(text: string) {
-  const ems = [...text].reduce((sum, c) => sum + (/[fijlrt.,:;'|!/\\ -]/.test(c) ? 0.32 : /[mwMW]/.test(c) ? 0.88 : /[A-Z]/.test(c) ? 0.7 : 0.62), 0)
-
-  return ems * SUMMARY_PX
-}
-
-function tagWidth() {
-  return TAG.length * TAG_CHAR_PX + TAG_PAD * 2
-}
-
-export function summarySize(summary: Summary) {
-  if (summary.branch === null) {
-    const first = summary.cost.length * SUMMARY_CHAR_PX
-    const second = (summary.agents?.length ?? 0) * SUMMARY_CHAR_PX
-
-    return { width: Math.ceil(Math.max(first, second)) + 2, height: HEIGHT }
-  }
-
-  const first = ICON_SIZE + ICON_GAP + textWidth(summary.branch) + (summary.worktree ? TAG_GAP + tagWidth() : 0)
-  const second = textWidth([summary.cost, summary.agents].filter(Boolean).join(' · '))
-
-  return { width: Math.ceil(Math.max(first, second)) + 2, height: HEIGHT }
-}
-
 // A git-branch mark, drawn so it doesn't hang on a font having "⎇": two
 // commits on a line and a third forking off to the right.
-function svgBranchIcon(x: number, y: number, color: string) {
+export function svgBranchMark(color: string) {
   const u = ICON_SIZE / 12
   const at = (n: number) => (n * u).toFixed(2)
 
   return (
-    `<g transform="translate(${x} ${y})" fill="none" stroke="${color}" stroke-width="${at(1.4)}" stroke-linecap="round">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 ${ICON_SIZE} ${ICON_SIZE}">` +
+    `<g fill="none" stroke="${color}" stroke-width="${at(1.4)}" stroke-linecap="round">` +
     `<circle cx="${at(3)}" cy="${at(2.2)}" r="${at(1.7)}"/><circle cx="${at(3)}" cy="${at(9.8)}" r="${at(1.7)}"/><circle cx="${at(9.5)}" cy="${at(3.6)}" r="${at(1.7)}"/>` +
     `<path d="M${at(3)} ${at(3.9)}V${at(8.1)}M${at(9.5)} ${at(5.3)}C${at(9.5)} ${at(7.4)} ${at(3)} ${at(6.6)} ${at(3)} ${at(8.1)}"/>` +
-    `</g>`
-  )
-}
-
-export function svgSummary(summary: Summary) {
-  const { width } = summarySize(summary)
-  const row = `font-size="${SUMMARY_PX}"`
-  const top = HEIGHT / 2 - 2
-  const bottom = HEIGHT - 2
-  const text = (attributes: string, body: string) => `<text font-family="${FONT}" style="font-variant-numeric: tabular-nums" ${row} ${attributes}>${body}</text>`
-  const open = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${HEIGHT}" viewBox="0 0 ${width} ${HEIGHT}">`
-  const cost = `<tspan font-weight="700" fill="${summary.costColor}">${escapeXml(summary.cost)}</tspan>`
-  const agents = summary.agents === null ? '' : `<tspan fill="${LABEL_COLOR}">${escapeXml(summary.agents)}</tspan>`
-
-  if (summary.branch === null) {
-    return open + text(`x="0" y="${top}"`, cost) + text(`x="0" y="${bottom}"`, agents) + `</svg>`
-  }
-
-  const color = summary.worktree ? WORKTREE_COLOR : BRANCH_COLOR
-  const nameX = ICON_SIZE + ICON_GAP
-  const tagX = nameX + textWidth(summary.branch) + TAG_GAP
-  const tagTop = top - TAG_HEIGHT + px(3)
-  const tag = summary.worktree
-    ? `<rect x="${tagX.toFixed(1)}" y="${tagTop.toFixed(1)}" width="${tagWidth().toFixed(1)}" height="${TAG_HEIGHT}" rx="${px(3.5)}" fill="${color}" fill-opacity="0.18"/>` +
-      svgText(TAG, `x="${(tagX + tagWidth() / 2).toFixed(1)}" y="${(tagTop + TAG_HEIGHT / 2).toFixed(1)}" dy="0.35em" text-anchor="middle" font-size="${TAG_PX}" font-weight="600" fill="${color}"`)
-    : ''
-
-  return (
-    open +
-    svgBranchIcon(0, top - ICON_SIZE + px(1), color) +
-    text(`x="${nameX}" y="${top}" font-weight="600" fill="${color}"`, escapeXml(summary.branch)) +
-    tag +
-    text(`x="0" y="${bottom}"`, summary.agents === null ? cost : `${cost}<tspan fill="${LABEL_COLOR}"> · </tspan>${agents}`) +
-    `</svg>`
+    `</g></svg>`
   )
 }
 
