@@ -185,7 +185,7 @@ test('an MCP server opens to its tools', async ($, on) => {
 // what their descriptions call it.
 test('a described connector shows in the pane', async ($, on) => {
   const ID = '1a59c906-04da-521d-bda7-7f71b9f9e01c'
-  fakeEngine(on, { branch: 'main', worktree: false }, [{ name: `mcp__${ID}__query-docs`, serverName: ID, tokens: 300, isLoaded: false }])
+  const { clock } = fakeEngine(on, { branch: 'main', worktree: false }, [{ name: `mcp__${ID}__query-docs`, serverName: ID, tokens: 300, isLoaded: false }])
   on('turn.complete', () => ({ text: '' }))
   on('agent.list', () => ({ value: [] as never }))
   on('tool.describe', (_, e) => ({ description: e.description }))
@@ -200,6 +200,8 @@ test('a described connector shows in the pane', async ($, on) => {
     provider: { plugin: `mcp:${ID}`, tier: 'user' },
     mcpServer: { type: 'sdk' },
   } as never)
+  // What the descriptions say is written once they're all in.
+  await clock.advance(1000)
   expect((await ui.find({ key: `mcp:${ID}` }))?.props.label).toBe('context7')
   await ui.press({ key: `mcp:${ID}` })
   expect((await ui.find({ type: 'Text', text: 'query_docs' }))?.text).toBe('query_docs')

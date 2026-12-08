@@ -77,11 +77,13 @@ export const register: Register = on => {
   // The terminal draws a mod's footer labels, so there the line is one label:
   // "⎇ main · 2 agents · context ▰▰▱▱▱ 42% · 5h ▰▱▱▱▱ 23% · $0.13".
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
-    const line = await readLine($)
-
+    // Nothing read off the terminal: a read here would redraw this hook on
+    // every change of the line, for nothing.
     if (e.surface !== 'terminal') {
       return next(e)
     }
+
+    const line = await readLine($)
 
     const { summary } = line
     // The terminal's line can't cut a label itself: a long branch is cut here.
@@ -102,11 +104,11 @@ export const register: Register = on => {
   // Text ends in "…"; the dog and the meters are SVGs, which a squeeze would
   // scale down.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const line = await readLine($)
-
     if (e.surface !== 'desktop' || e.props.hasSurvey) {
       return next(e)
     }
+
+    const line = await readLine($)
 
     const { Box, Client, Svg, Text } = $.ui.resolve(e)
     const { summary } = line

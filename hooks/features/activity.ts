@@ -1,4 +1,4 @@
-import { atom, update } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { AgentRow } from '../../types'
@@ -46,8 +46,16 @@ async function refreshAgents($: EngineInterface) {
   const agents = await $.agent.list()
   const running = agents.filter(a => a.status === 'running').length
   const rows = agentRowsOf(agents)
-  await update($, runningAgents, () => running)
-  await update($, agentRows, () => rows)
+
+  // Written only when changed: each write redraws the line and the pane, and
+  // this polls every 2s while an agent runs.
+  if ((await read($, runningAgents)) !== running) {
+    await update($, runningAgents, () => running)
+  }
+
+  if (JSON.stringify(await read($, agentRows)) !== JSON.stringify(rows)) {
+    await update($, agentRows, () => rows)
+  }
 
   if (running > 0 && poller === null) {
     poller = $.clock.every(POLL_MS, () => void refreshAgents($))
