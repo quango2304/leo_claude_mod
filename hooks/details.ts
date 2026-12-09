@@ -6,6 +6,40 @@ import type { ContextDetail, McpServer } from '../types'
 // it): token counts, model names, how long an agent has been at it, and the
 // MCP servers' names.
 
+// Each category's color in the pane's stacked bar and legend, by /context's
+// id: soft hues that read on dark and light alike (an SVG can't follow the
+// app's theme). What fills the window is colored; the buffer and the free
+// space are grays, the free space the faintest.
+const CATEGORY_COLORS: Record<string, string> = {
+  system_prompt: '#a78bfa',
+  system_tools: '#60a5fa',
+  mcp_tools: '#22d3ee',
+  mcp_instructions: '#2dd4bf',
+  custom_agents: '#f472b6',
+  memory_files: '#fb923c',
+  skills: '#facc15',
+  messages: '#d97757',
+  autocompact_buffer: '#9ca3af',
+  compact_buffer: '#9ca3af',
+  free_space: '#9ca3af',
+}
+const SPARE_COLORS = ['#4ade80', '#f87171', '#c084fc', '#38bdf8']
+
+export function categoryColor(id: string | null, index: number) {
+  return (id === null ? undefined : CATEGORY_COLORS[id]) ?? SPARE_COLORS[index % SPARE_COLORS.length]!
+}
+
+// "54%", "<1%": a share of a whole.
+export function shareLabel(part: number, whole: number) {
+  if (whole <= 0) {
+    return ''
+  }
+
+  const percent = (part / whole) * 100
+
+  return percent > 0 && percent < 1 ? '<1%' : `${Math.round(percent)}%`
+}
+
 // "84.0k", "1.2M", "512": tokens, short.
 export function tokensLabel(tokens: number) {
   if (tokens >= 1_000_000) {
@@ -153,7 +187,7 @@ export function contextDetailOf(context: SessionContextUsage): ContextDetail {
     return { tokens: context.tokens, window: context.window, categories: [], mcp: [] }
   }
 
-  const categories = breakdown.categories.filter(c => !c.isDeferred && c.tokens > 0).map(c => ({ name: c.name, tokens: c.tokens, color: c.color }))
+  const categories = breakdown.categories.filter(c => !c.isDeferred && c.tokens > 0).map(c => ({ id: c.id ?? null, kind: c.kind, name: c.name, tokens: c.tokens }))
 
   return { tokens: breakdown.totalTokens, window: breakdown.maxTokens, categories, mcp: mcpServers(breakdown.mcpTools ?? []) }
 }

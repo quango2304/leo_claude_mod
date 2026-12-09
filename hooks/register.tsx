@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentRow, ContextDetail, Git, Limit, Mood, Percent, PromptNode, Usd } from '../types'
-import { agentStatusText, listedMcp, modelLabel, tokensLabel } from './details'
+import { listedMcp } from './details'
 import { agentsLabel, registerActivity } from './features/activity'
 import { DETAILS_PANE, isDetailsOpen, openDetails, registerDetails } from './features/details'
 import { branchLabel } from './features/git'
@@ -10,6 +10,7 @@ import { registerMascot } from './features/mascot'
 import { cacheMeter, costColor, costLabel, registerUsage, usageMeters } from './features/usage'
 import { MASCOT_HEIGHT, MASCOT_WIDTH, MOOD_LABEL, svgMascot } from './mascot'
 import { BRANCH_COLOR, branchText, ICON_SIZE, type Meter, meterAlt, meterSize, meterText, PLACEHOLDER_METERS, SUMMARY_GRAY, type Summary, svgBranchMark, svgMeter, textMeter, WORKTREE_COLOR } from './meters'
+import { detailsPane } from './pane'
 
 // The line reads each feature's value through its own atom on the same
 // state key: the engine only follows $ and state reads within one file.
@@ -30,8 +31,6 @@ const connectorNames = atom({ plugin: 'leo-mods', key: 'connectorNames' } as con
 const promptOutline = atom({ plugin: 'leo-mods', key: 'promptOutline' } as const, null as PromptNode[] | null)
 const promptOpen = atom({ plugin: 'leo-mods', key: 'promptOpen' } as const, [] as string[])
 
-// The details pane's bars, wider than the line's.
-const PANE_BAR_PX = 300
 // The Client over the dog that catches a click on her. Its height counts in
 // rows of text, and "100%" of her box came out one row on the desktop, a strip
 // along her top: three rows cover her (39px); what hangs below is clipped.
@@ -175,145 +174,24 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // The details pane: what the line doesn't show. The context by category
-  // (an SVG bar on the desktop, a text bar in the terminal), the request the
-  // model gets part by part, the agents with their model and what they're
-  // doing, and the MCP servers connected.
+  // The details pane: what the line doesn't show (drawn by pane.tsx). The
+  // context by category, the request the model gets part by part, the agents
+  // with their model and what they're doing, and the MCP servers connected.
   on('ui.render', { component: 'Pane', requestId: DETAILS_PANE }, async ($, e) => {
-    const elements = $.ui.resolve(e)
-    const { Box, Text } = elements
-    const Svg = 'Svg' in elements ? elements.Svg : null
-    const now = await read($, nowMs)
     const detail = await read($, contextDetail)
-    const rows = await read($, agents)
-    const percent = await read($, contextPercent)
-    const open = await read($, mcpOpen)
-    const servers = detail === null ? [] : listedMcp(detail.mcp, await read($, connectorNames))
-    const outline = await read($, promptOutline)
-    const opened = await read($, promptOpen)
-    const { Button } = elements
+    const toggle = (keys: string[], key: string) => (keys.includes(key) ? keys.filter(k => k !== key) : [...keys, key])
 
-    const section = (title: string, ...body: unknown[]) => (
-      <Box key={title} flexDirection="column" marginBottom={1}>
-        <Text bold>{title}</Text>
-        {body as never}
-      </Box>
-    )
-    const contextBar = (d: NonNullable<ContextDetail>) => {
-      const meter: Meter = { name: 'context', percent: percent ?? (d.tokens / d.window) * 100, detail: `${tokensLabel(d.tokens)} / ${tokensLabel(d.window)} tokens` }
-
-      return Svg === null ? (
-        <Text key="bar">{[textMeter(meter.percent), meterText(meter), meter.detail].join(' ')}</Text>
-      ) : (
-        <Svg key="bar" source={svgMeter(meter, PANE_BAR_PX)} alt={meterAlt(meter)} width={PANE_BAR_PX} height={meterSize(meter).height} />
-      )
-    }
-    // One part of the request: a click opens it to its first lines and the
-    // parts it holds, another closes it. A part with neither is a plain row.
-    const promptPart = (node: PromptNode, depth: number): unknown => {
-      const isOpenable = (node.children?.length ?? 0) > 0 || (node.preview?.length ?? 0) > 0
-      const isOpen = isOpenable && opened.includes(node.key)
-      const facts = [node.note, node.tokens === null ? null : `~${tokensLabel(node.tokens)}`].filter(Boolean).join(' · ')
-      const words = [node.label, ...(facts === '' ? [] : [<Text key="facts" dimColor> {facts}</Text>])]
-
-      return (
-        <Box key={node.key} flexDirection="column" paddingLeft={depth === 0 ? 0 : 2}>
-          {isOpenable ? (
-            <Button
-              key={`prompt:${node.key}`}
-              label={node.label}
-              plain
-              onPress={() => update($, promptOpen, keys => (keys.includes(node.key) ? keys.filter(k => k !== node.key) : [...keys, node.key]))}
-            >
-              <Text dimColor>{isOpen ? '▾' : '▸'}</Text> {words}
-            </Button>
-          ) : (
-            <Text wrap="truncate">  {words}</Text>
-          )}
-          {isOpen && (node.preview?.length ?? 0) > 0 && (
-            <Box flexDirection="column" paddingLeft={4}>
-              {node.preview!.map((line, i) => (
-                <Text key={`line:${i}`} dimColor wrap="truncate">
-                  {line}
-                </Text>
-              ))}
-              {(node.more ?? 0) > 0 && <Text dimColor italic>(+{node.more} more lines)</Text>}
-            </Box>
-          )}
-          {isOpen && ((node.children ?? []).map(child => promptPart(child, depth + 1)) as never)}
-        </Box>
-      )
-    }
-    const statusColor = (status: string) => (status === 'running' ? 'success' : status === 'failed' || status === 'killed' ? 'error' : status === 'waiting' ? 'warning' : 'inactive')
-
-    return (
-      <Box flexDirection="column">
-        {section(
-          'Context',
-          detail === null ? <Text dimColor>No response yet.</Text> : contextBar(detail),
-          ...(detail?.categories ?? []).map(c => (
-            <Box key={c.name} gap={1}>
-              <Text color={c.color}>■</Text>
-              <Text>{c.name}</Text>
-              <Text dimColor>{tokensLabel(c.tokens)}</Text>
-            </Box>
-          )),
-        )}
-        {section(
-          'Prompt',
-          ...(outline === null ? [<Text dimColor>Known after the first response.</Text>] : outline.map(node => promptPart(node, 0))),
-        )}
-        {section(
-          'Agents',
-          ...(rows.length === 0
-            ? [<Text dimColor>None in this session yet.</Text>]
-            : rows.map(a => (
-                <Box key={a.id} flexDirection="column">
-                  <Box gap={1}>
-                    <Text color={statusColor(a.status)}>●</Text>
-                    <Text bold>{a.type}</Text>
-                    {modelLabel(a.model) !== null && <Text dimColor>{modelLabel(a.model)}</Text>}
-                    <Text dimColor>· {agentStatusText(a.status, a.startTime, now)}</Text>
-                    {a.tokens > 0 && <Text dimColor>· {tokensLabel(a.tokens)} tokens</Text>}
-                  </Box>
-                  <Text wrap="truncate" maxLines={2}>  {a.doing}</Text>
-                </Box>
-              ))),
-        )}
-        {section(
-          'MCP servers',
-          ...(detail === null
-            ? [<Text dimColor>Known after the first response.</Text>]
-            : servers.length === 0
-              ? [<Text dimColor>None connected.</Text>]
-              : servers.map(m => (
-                  <Box key={m.key} flexDirection="column">
-                    <Button
-                      key={`mcp:${m.key}`}
-                      label={m.name}
-                      plain
-                      onPress={() => update($, mcpOpen, keys => (keys.includes(m.key) ? keys.filter(k => k !== m.key) : [...keys, m.key]))}
-                    >
-                      <Text dimColor>{open.includes(m.key) ? '▾' : '▸'}</Text> <Text color="success">●</Text> {m.name}{' '}
-                      <Text dimColor>
-                        {m.connector ? 'connector · ' : ''}
-                        {m.tools} {m.tools === 1 ? 'tool' : 'tools'}
-                        {m.loaded < m.tools ? ` (${m.loaded} loaded)` : ''} · {tokensLabel(m.tokens)}
-                      </Text>
-                    </Button>
-                    {open.includes(m.key) && (
-                      <Box flexDirection="column" paddingLeft={4}>
-                        {m.toolNames.map(name => (
-                          <Text key={name} dimColor>
-                            {name}
-                          </Text>
-                        ))}
-                      </Box>
-                    )}
-                  </Box>
-                ))),
-        )}
-      </Box>
-    )
+    return detailsPane($.ui.resolve(e), {
+      now: await read($, nowMs),
+      detail,
+      percent: await read($, contextPercent),
+      agents: await read($, agents),
+      servers: detail === null ? [] : listedMcp(detail.mcp, await read($, connectorNames)),
+      mcpOpen: await read($, mcpOpen),
+      outline: await read($, promptOutline),
+      promptOpen: await read($, promptOpen),
+      toggleMcp: key => update($, mcpOpen, keys => toggle(keys, key)),
+      togglePrompt: key => update($, promptOpen, keys => toggle(keys, key)),
+    })
   })
 }

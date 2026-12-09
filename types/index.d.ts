@@ -12,7 +12,10 @@ export type Git = { branch: string; worktree: boolean } | null
 // window they count against, each category's share, and the MCP servers whose
 // tools it carries (how many, how many loaded now, their schemas' tokens).
 export type McpServer = { name: string; tools: number; loaded: number; tokens: number; toolNames: string[] }
-export type ContextDetail = { tokens: number; window: number; categories: { name: string; tokens: number; color: string }[]; mcp: McpServer[] } | null
+// A category's `id` and `kind` (used, buffer, free) are /context's; the pane
+// colors it by its id (categoryColor).
+export type ContextCategory = { id: string | null; kind: string; name: string; tokens: number }
+export type ContextDetail = { tokens: number; window: number; categories: ContextCategory[]; mcp: McpServer[] } | null
 
 // A subagent or teammate of the session, for the details pane: what it is
 // (type, model), what it's doing (its latest progress summary, else its task),

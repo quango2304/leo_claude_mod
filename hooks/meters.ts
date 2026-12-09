@@ -154,3 +154,49 @@ export const PLACEHOLDER_METERS: Meter[] = [
   { name: 'week', percent: 0, detail: '--- -:-- --' },
 ]
 
+
+// The details pane's context bar: one rounded bar split into each part's
+// share of `total`, in its color (a faint one, `opacity` under 1, for the
+// buffer and the free space), a hairline between parts. Drawn at `width`, the
+// pane scales it down to its column.
+export type StackPart = { color: string; tokens: number; opacity?: number }
+
+export function svgStack(parts: readonly StackPart[], total: number, width: number, height = 10) {
+  const r = height / 2
+  const shown = parts.filter(part => part.tokens > 0)
+  let x = 0
+  const rects = shown.map((part, i) => {
+    const w = total <= 0 ? 0 : (width * part.tokens) / total
+    const gap = i < shown.length - 1 && w > 2 ? 1 : 0
+    const rect = `<rect x="${x.toFixed(1)}" width="${Math.max(0, w - gap).toFixed(1)}" height="${height}" fill="${part.color}" fill-opacity="${part.opacity ?? 1}"/>`
+    x += w
+
+    return rect
+  })
+
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
+    `<defs><clipPath id="stack"><rect width="${width}" height="${height}" rx="${r}"/></clipPath></defs>` +
+    `<rect width="${width}" height="${height}" rx="${r}" fill="${LABEL_COLOR}" fill-opacity="0.15"/>` +
+    `<g clip-path="url(#stack)">${rects.join('')}</g>` +
+    `</svg>`
+  )
+}
+
+// A small bar for a row's share of the largest beside it (an MCP server's
+// tokens, a prompt part's): a faint track and the share in `color`.
+export const SHARE_WIDTH = 44
+export const SHARE_HEIGHT = 6
+
+export function svgShare(fraction: number, color: string) {
+  const f = Math.min(1, Math.max(0, fraction))
+  const r = SHARE_HEIGHT / 2
+  const fill = f === 0 ? 0 : Math.max(SHARE_HEIGHT, SHARE_WIDTH * f)
+
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${SHARE_WIDTH}" height="${SHARE_HEIGHT}" viewBox="0 0 ${SHARE_WIDTH} ${SHARE_HEIGHT}">` +
+    `<rect width="${SHARE_WIDTH}" height="${SHARE_HEIGHT}" rx="${r}" fill="${color}" fill-opacity="0.18"/>` +
+    (fill === 0 ? '' : `<rect width="${fill.toFixed(1)}" height="${SHARE_HEIGHT}" rx="${r}" fill="${color}"/>`) +
+    `</svg>`
+  )
+}

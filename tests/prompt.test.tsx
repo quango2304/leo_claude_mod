@@ -177,7 +177,7 @@ test('the Prompt section opens part by part, worked out only while open', async 
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-  expect((await ui.find({ type: 'Text', text: 'Prompt' }))?.text).toBe('Prompt')
+  expect((await ui.find({ type: 'Text', text: 'PROMPT' }))?.text).toBe('PROMPT')
   expect(await ui.find({ key: 'prompt:system:doing_tasks' })).toBeUndefined()
   await ui.press({ key: 'prompt:system' })
   await ui.press({ key: 'prompt:system:doing_tasks' })

@@ -110,10 +110,10 @@ test('the context breaks down by category', () => {
     rawMaxTokens: 1_000_000,
     percentage: 22,
     categories: [
-      { name: 'Messages', tokens: 60_000, color: 'claude', isDeferred: false },
-      { name: 'MCP tools', tokens: 12_000, color: 'ide', isDeferred: true },
-      { name: 'Skills', tokens: 0, color: 'warning', isDeferred: false },
-      { name: 'System prompt', tokens: 30_000, color: 'promptBorder', isDeferred: false },
+      { id: 'messages', kind: 'used', name: 'Messages', tokens: 60_000, color: 'claude', isDeferred: false },
+      { id: 'mcp_tools_deferred', kind: 'deferred', name: 'MCP tools', tokens: 12_000, color: 'ide', isDeferred: true },
+      { id: 'skills', kind: 'used', name: 'Skills', tokens: 0, color: 'warning', isDeferred: false },
+      { kind: 'used', name: 'System prompt', tokens: 30_000, color: 'promptBorder', isDeferred: false },
     ],
     mcpTools: [{ name: 'mcp__linear__create_issue', serverName: 'linear', tokens: 800, isLoaded: false }],
   }
@@ -122,8 +122,8 @@ test('the context breaks down by category', () => {
     tokens: 90_000,
     window: 400_000,
     categories: [
-      { name: 'Messages', tokens: 60_000, color: 'claude' },
-      { name: 'System prompt', tokens: 30_000, color: 'promptBorder' },
+      { id: 'messages', kind: 'used', name: 'Messages', tokens: 60_000 },
+      { id: null, kind: 'used', name: 'System prompt', tokens: 30_000 },
     ],
     mcp: [{ name: 'linear', tools: 1, loaded: 0, tokens: 800, toolNames: ['create_issue'] }],
   })
@@ -153,7 +153,7 @@ test('the details pane opens and draws on both surfaces', async ($, on) => {
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
 
-    for (const title of ['Context', 'Agents', 'MCP servers']) {
+    for (const title of ['CONTEXT', 'PROMPT', 'AGENTS', 'MCP SERVERS']) {
       expect((await ui.find({ type: 'Text', text: title }))?.text).toBe(title)
     }
 
@@ -183,6 +183,14 @@ test('an MCP server opens to its tools', async ($, on) => {
     expect((await ui.find({ type: 'Text', text: 'query_loki' }))?.text).toBe('query_loki')
     await ui.press({ key: 'mcp:grafana' })
     expect(await ui.find({ type: 'Text', text: 'query_loki' })).toBeUndefined()
+
+    // The section's total heads it; a row says how many tools are loaded.
+    expect((await ui.find({ type: 'Text', text: '1 · 500' }))?.text).toBe('1 · 500')
+    expect((await ui.find({ type: 'Text', text: '2 tools · 1 loaded' }))?.text).toBe('2 tools · 1 loaded')
+
+    // The desktop draws the context bar and each server's share as pictures;
+    // the terminal, none.
+    expect((await ui.findAll({ type: 'Svg' })).length).toBe(surface === 'desktop' ? 2 : 0)
     await ui.unmount()
   }
 })
