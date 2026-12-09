@@ -133,19 +133,20 @@ function resolveFrames(mood: Mood, agents: number, pack: SpritePack): SpriteFram
 }
 
 // Each mood's animation: how many frames its loop has, and how the sprite
-// moves in each (dx, dy in sprite pixels). A pack's own extra frames
+// moves in each (dx, dy in sprite pixels; up and down only, as a sideways
+// shake reads as jitter at this size). A pack's own extra frames
 // (`<state>-b.png`) alternate every two of these.
 type Motion = { frames: number; dx?: number[]; dy?: number[] }
 const MOTION: Record<Mood, Motion> = {
   idle: { frames: 10, dy: [0, 0, 0, 0, 0, 1, 1, 1, 1, 1] },
-  typing: { frames: 4, dx: [0, 1, 0, -1], dy: [0, 0, 1, 0] },
-  thinking: { frames: 6, dx: [0, 0, 1, 1, 1, 0] },
-  charging: { frames: 6, dx: [-1, 1, -1, 1, -1, 1], dy: [0, -1, 0, -1, 0, -1] },
-  working: { frames: 6, dy: [0, -1, -1, 0, 0, 0] },
-  permission: { frames: 4, dx: [0, 0, 1, 1] },
-  question: { frames: 4, dx: [0, 0, 1, 1] },
+  typing: { frames: 4, dy: [0, 1, 1, 0] },
+  thinking: { frames: 6, dy: [0, 0, 0, -1, -1, -1] },
+  charging: { frames: 6, dy: [0, -1, 0, -1, -1, -1] },
+  working: { frames: 6, dy: [0, 0, -1, -1, -1, 0] },
+  permission: { frames: 4 },
+  question: { frames: 4 },
   done: { frames: 6, dy: [0, -2, -3, -2, 0, 0] },
-  error: { frames: 6, dx: [-1, 1, -1, 1, 0, 0] },
+  error: { frames: 6, dy: [0, 0, 0, 1, 1, 1] },
   aborted: { frames: 4, dy: [-2, -1, 0, 0] },
   compacting: { frames: 6, dy: [0, -1, -1, -1, 0, 0] },
 }
@@ -270,39 +271,72 @@ function ring(solid: boolean[][], x: number, y: number, reach: number) {
   return false
 }
 
-// The aura: a bright inner edge, a flickering outer ring and flames licking
-// up from the top. `strength` 0 is a faint flicker, 1 the full aura.
-function drawAura(solid: boolean[][], color: string, frame: number, strength: 0 | 1): string {
+// How far each empty cell is from the sprite, measured with the distance
+// upward counted short, so the glow stands taller over the head than at the
+// sides, like a flame.
+const REACH = 6
+
+function fieldOf(solid: boolean[][]): Float32Array {
   const bh = solid.length
   const bw = solid[0]!.length
-  const inner = grid(bw, bh)
-  const outer = grid(bw, bh)
-  const innerCol = lightenHex(color, 0.58)
-
+  const field = new Float32Array(bw * bh).fill(Infinity)
   for (let y = 0; y < bh; y++) {
     for (let x = 0; x < bw; x++) {
-      if (solid[y]![x]) continue
-      if (ring(solid, x, y, 1)) {
-        if (strength === 1 || (x * 7 + y * 3 + frame) % 3 === 0) inner[y]![x] = innerCol
-      } else if (strength === 1 && ring(solid, x, y, 2) && (x + y + frame) % 3 !== 0) {
-        outer[y]![x] = color
-      }
-    }
-  }
-
-  if (strength === 1) {
-    for (let x = 0; x < bw; x++) {
-      const topY = solid.findIndex(row => row[x])
-      if (topY > 2 && (x + frame) % 3 === 0) {
-        const flame = 2 + ((x * 5 + frame) % 3)
-        for (let f = 1; f <= flame && topY - f >= 0; f++) {
-          outer[topY - f]![x] = f <= 1 ? innerCol : color
+      if (!solid[y]![x]) continue
+      for (let dy = -REACH; dy <= REACH; dy++) {
+        for (let dx = -REACH; dx <= REACH; dx++) {
+          const [cx, cy] = [x + dx, y + dy]
+          if (cx < 0 || cy < 0 || cx >= bw || cy >= bh) continue
+          const d = Math.hypot(dx, dy < 0 ? dy * 0.55 : dy * 1.3)
+          if (d < field[cy * bw + cx]!) field[cy * bw + cx] = d
         }
       }
     }
   }
+  return field
+}
 
-  return rectRuns(outer, 0.75) + rectRuns(inner, strength === 1 ? 0.9 : 0.7)
+// The aura, in three layers from the sprite out: a bright edge, the level's
+// color, and a faint outer glow. Tongues of flame rise over the head and
+// travel across it frame by frame, and the whole aura swells and settles.
+// `strength` 0 is a thin flickering glow (straining, gathering), 1 the full
+// aura (powered up).
+function drawAura(solid: boolean[][], color: string, frame: number, strength: 0 | 1): string {
+  const bh = solid.length
+  const bw = solid[0]!.length
+  const field = fieldOf(solid)
+  const edge = grid(bw, bh)
+  const body = grid(bw, bh)
+  const glow = grid(bw, bh)
+  const light = lightenHex(color, 0.6)
+  const tops = Array.from({ length: bw }, (_, x) => solid.findIndex(row => row[x]))
+  const head = tops.filter(t => t >= 0)
+  const crown = head.length > 0 ? Math.min(...head) : 0
+
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
+      const d = field[y * bw + x]!
+      if (solid[y]![x] || d === Infinity) continue
+
+      if (strength === 0) {
+        if (d <= 1.5 && (frame + x + y) % 4 !== 0) edge[y]![x] = light
+        continue
+      }
+
+      // Above the head, a tongue of flame where the wave crests: tall where
+      // sin peaks, moving one way across the head as the frames go.
+      const above = tops[x]! >= 0 ? y < tops[x]! : y < crown
+      const wave = Math.max(0, Math.sin(x * 0.75 - frame * 1.1)) ** 2
+      const swell = frame % 4 < 2 ? 0.6 : 0
+      const reach = 2.6 + swell + (above ? wave * 4.2 : 0)
+
+      if (d <= 1.4) edge[y]![x] = light
+      else if (d <= reach * 0.75) body[y]![x] = color
+      else if (d <= reach) glow[y]![x] = color
+    }
+  }
+
+  return rectRuns(glow, 0.5) + rectRuns(body, 0.85) + rectRuns(edge, strength === 1 ? 0.95 : 0.6)
 }
 
 // A thin light rim around a dark sprite, so dark hair and outlines don't sink
