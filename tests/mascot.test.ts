@@ -52,33 +52,53 @@ test('moodLabel includes level for working and charging', () => {
   expect(moodLabel('charging', 1)).toBe(`charging, level ${levelOf(1)}`)
 })
 
-test('every state x level renders valid crisp-edged SVG', () => {
-  const moods: Mood[] = [
-    'idle',
-    'typing',
-    'thinking',
-    'charging',
-    'working',
-    'permission',
-    'question',
-    'done',
-    'error',
-    'aborted',
-    'compacting',
-  ]
-  const maxLevels = Math.max(1, getSpritePack().levels.length)
+const ALL_MOODS: Mood[] = [
+  'idle',
+  'typing',
+  'thinking',
+  'charging',
+  'working',
+  'permission',
+  'question',
+  'done',
+  'error',
+  'aborted',
+  'compacting',
+]
 
-  for (const mood of moods) {
-    for (let agents = 0; agents < maxLevels; agents++) {
-      const count = frameCount(mood, agents)
-      for (let f = 0; f < count; f++) {
-        const svg = svgMascot(mood, f, agents)
-        expect(svg.startsWith('<svg')).toBe(true)
-        expect(svg.endsWith('</svg>')).toBe(true)
-        expect(svg).toContain('shape-rendering="crispEdges"')
-        expect(svg).not.toContain('undefined')
-        expect(svg).not.toContain('NaN')
-      }
+function assertValidSvg(svg: string) {
+  expect(svg.startsWith('<svg')).toBe(true)
+  expect(svg.endsWith('</svg>')).toBe(true)
+  expect(svg).toContain('shape-rendering="crispEdges"')
+  expect(svg).not.toContain('undefined')
+  expect(svg).not.toContain('NaN')
+}
+
+test('every state renders valid crisp-edged SVG', () => {
+  for (const mood of ALL_MOODS) {
+    const count = frameCount(mood, 0)
+    for (let f = 0; f < count; f++) {
+      assertValidSvg(svgMascot(mood, f, 0))
+    }
+  }
+})
+
+test('every working level renders valid crisp-edged SVG', () => {
+  const maxLevels = Math.max(1, getSpritePack().levels.length)
+  for (let agents = 0; agents < maxLevels; agents++) {
+    const count = frameCount('working', agents)
+    for (let f = 0; f < count; f++) {
+      assertValidSvg(svgMascot('working', f, agents))
+    }
+  }
+})
+
+test('every charging level renders valid crisp-edged SVG', () => {
+  const maxLevels = Math.max(1, getSpritePack().levels.length)
+  for (let agents = 0; agents < maxLevels; agents++) {
+    const count = frameCount('charging', agents)
+    for (let f = 0; f < count; f++) {
+      assertValidSvg(svgMascot('charging', f, agents))
     }
   }
 })
