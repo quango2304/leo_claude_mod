@@ -8,7 +8,7 @@ import { copyPromptPart, DETAILS_PANE, isDetailsOpen, openDetails, registerDetai
 import { branchLabel } from './features/git'
 import { registerMascot } from './features/mascot'
 import { cacheMeter, costColor, costLabel, registerUsage, usageMeters } from './features/usage'
-import { MASCOT_HEIGHT, MASCOT_WIDTH, MOOD_LABEL, svgMascot } from './mascot'
+import { MASCOT_HEIGHT, MASCOT_WIDTH, moodLabel, svgMascot } from './mascot'
 import { BRANCH_COLOR, branchText, ICON_SIZE, type Meter, meterAlt, meterSize, meterText, PLACEHOLDER_METERS, SUMMARY_GRAY, type Summary, svgBranchMark, svgMeter, textMeter, WORKTREE_COLOR } from './meters'
 import { detailsPane } from './pane'
 
@@ -113,6 +113,7 @@ export const register: Register = on => {
     const { summary } = line
     const mood = await read($, mascotMood)
     const frame = await read($, mascotFrame)
+    const running = await read($, runningAgents)
     const branchColor = summary.worktree ? WORKTREE_COLOR : BRANCH_COLOR
 
     return (
@@ -121,7 +122,7 @@ export const register: Register = on => {
           {/* Clicking the dog opens the details pane: a see-through Client
               (dogHit.tsx) over her catches the click, as an Svg takes none. */}
           <Box position="relative" flexShrink={0}>
-            <Svg source={svgMascot(mood, frame)} alt={`Mascot, ${MOOD_LABEL[mood]}`} width={MASCOT_WIDTH} height={MASCOT_HEIGHT} />
+            <Svg source={svgMascot(mood, frame, running)} alt={`Mascot, ${moodLabel(mood, running)}`} width={MASCOT_WIDTH} height={MASCOT_HEIGHT} />
             <Box position="absolute" top={0} left={0} width="100%" height="100%">
               <Client key={DOG_HIT} module="./dogHit.tsx" width="100%" height={DOG_HIT_ROWS} />
             </Box>

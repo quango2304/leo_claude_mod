@@ -2,58 +2,90 @@ import { atom, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { Mood } from '../../types'
-import { FRAME_TICKS, FRAMES } from '../mascot'
+import { FRAME_TICKS, frameCount, isValidSpritePack, setSpritePack } from '../mascot'
+import { DEFAULT_SPRITE_PACK } from '../defaultSprites'
 
-// What the dog at the desktop line's left is doing, from what the session is
-// doing. The mood and the frame within it are two atoms the line reads; the
-// facts behind them (what session.state says the session is doing, when the
-// last key and the last answer were) stay here, and a timer lets the short moods run out and steps the
-// animation.
 const mascotMood = atom({ plugin: 'leo-mods', key: 'mascotMood' } as const, 'idle' as Mood)
 const mascotFrame = atom({ plugin: 'leo-mods', key: 'mascotFrame' } as const, 0)
 
-// The timer ticks often, to read the draft and the mood, so a stop in typing
-// shows fast; each mood steps its picture every FRAME_TICKS of them.
 const TICK_MS = 200
 const TYPING_MS = 500
+const CHARGE_MS = 1200
 const DONE_MS = 2000
 
-// `busy` while a turn or a background agent runs, `waiting` while the session
-// waits on you (a permission prompt, a question, a dialog), else `idle`.
 type Status = 'busy' | 'waiting' | 'idle'
-type Facts = { status: Status; keyAt: number; doneAt: number }
+type DoneKind = 'done' | 'error' | 'aborted'
 
-// The mood the facts add up to. She listens while you type, even mid-turn;
-// then looks up at you while the session waits on your answer, works while
-// it's busy, cheers for a moment when a turn ends with an answer, else dozes.
-export function moodAt(facts: Facts, now: number): Mood {
+export type MascotFacts = {
+  status: Status
+  waitingFor?: string
+  keyAt: number
+  chargeAt: number
+  thinking: boolean
+  compacting: boolean
+  doneAt: number
+  doneKind: DoneKind
+}
+
+export function moodAt(facts: MascotFacts, now: number): Mood {
   if (now - facts.keyAt < TYPING_MS) {
     return 'typing'
   }
 
   if (facts.status === 'waiting') {
-    return 'waiting'
+    return facts.waitingFor === 'permission prompt' || facts.waitingFor === 'sandbox request'
+      ? 'permission'
+      : 'question'
+  }
+
+  if (facts.compacting) {
+    return 'compacting'
   }
 
   if (facts.status === 'busy') {
+    if (now - facts.chargeAt < CHARGE_MS) {
+      return 'charging'
+    }
+    if (facts.thinking) {
+      return 'thinking'
+    }
     return 'working'
   }
 
-  return now - facts.doneAt < DONE_MS ? 'done' : 'idle'
+  return now - facts.doneAt < DONE_MS ? facts.doneKind : 'idle'
 }
 
 const NEVER = -Infinity
-const facts: Facts = { status: 'idle', keyAt: NEVER, doneAt: NEVER }
+const facts: MascotFacts = {
+  status: 'idle',
+  keyAt: NEVER,
+  chargeAt: NEVER,
+  thinking: false,
+  compacting: false,
+  doneAt: NEVER,
+  doneKind: 'done',
+}
 let current: Mood = 'idle'
 let frame = 0
 let ticks = 0
+let prevAgents = 0
 let timer: Timer | null = null
-
-// The draft as of the last tick. The desktop reports an edit late (prompt.edit
-// fires well after the keys), so each tick also reads the draft, and a change
-// to it is typing. Only the timer reads it: from inside a hook (an edit, a tool
-// check) the read can wait on that very hook.
 let draft = ''
+
+export async function loadSprites($: EngineInterface) {
+  try {
+    const home = await $.env.get('HOME')
+    if (!home) {
+      setSpritePack(DEFAULT_SPRITE_PACK)
+      return
+    }
+    const raw = await $.fs.read(`${home}/.claude/leo-mods/sprites.json`)
+    const parsed: unknown = JSON.parse(raw)
+    setSpritePack(isValidSpritePack(parsed) ? parsed : DEFAULT_SPRITE_PACK)
+  } catch {
+    setSpritePack(DEFAULT_SPRITE_PACK)
+  }
+}
 
 async function pollDraft($: EngineInterface) {
   const { text } = await $.prompt.read()
@@ -65,9 +97,6 @@ async function pollDraft($: EngineInterface) {
   draft = text
 }
 
-// One timer tick: recomputes the mood, steps the animation, and writes either
-// only when it changed, so the line (a plain image, swapped per frame) redraws
-// only when the picture does.
 async function settle($: EngineInterface) {
   const now = await $.clock.now()
   const next = moodAt(facts, now)
@@ -80,7 +109,8 @@ async function settle($: EngineInterface) {
     ticks += 1
   }
 
-  const nextFrame = Math.floor(ticks / FRAME_TICKS[next]) % FRAMES[next].length
+  const count = frameCount(next, prevAgents)
+  const nextFrame = Math.floor(ticks / FRAME_TICKS[next]) % count
 
   if (nextFrame !== frame) {
     frame = nextFrame
@@ -88,7 +118,6 @@ async function settle($: EngineInterface) {
   }
 }
 
-// Starts the timer the first time one of her own hooks runs.
 function ensureTimer($: EngineInterface) {
   timer ??= $.clock.every(TICK_MS, () => {
     void pollDraft($).catch(() => undefined)
@@ -96,29 +125,73 @@ function ensureTimer($: EngineInterface) {
   })
 }
 
-// The events another feature already hooks (the engine takes one hook per
-// event per plugin, and `$` can't cross a file) record the fact here, plain,
-// and the timer above turns it into a mood.
-// session.state follows a moment later and has the last word: a turn that
-// ends with a background agent still running stays busy.
-export function noteTurnStart() {
-  facts.status = 'busy'
-}
-
-// Only the main conversation's turns count: a subagent's end isn't hers.
-export function noteTurnEnd(now: number, e: { agentId?: string; reason: string }) {
-  if (e.agentId === undefined && e.reason === 'answer') {
-    facts.doneAt = now
+export function noteTurnStart(now: number, e?: { agentId?: string }) {
+  if (e?.agentId === undefined) {
+    facts.status = 'busy'
+    facts.chargeAt = now
+    facts.thinking = false
   }
 }
 
+export function noteTurnEnd(now: number, e: { agentId?: string; reason: string }) {
+  if (e.agentId === undefined) {
+    facts.thinking = false
+    facts.doneAt = now
+    if (e.reason === 'answer') {
+      facts.doneKind = 'done'
+    } else if (e.reason === 'aborted') {
+      facts.doneKind = 'aborted'
+    } else {
+      facts.doneKind = 'error'
+    }
+  }
+}
+
+export function noteAgents(count: number, now: number) {
+  if (count > prevAgents) {
+    facts.chargeAt = now
+  }
+  prevAgents = count
+}
+
 export function registerMascot(on: On) {
-  // Busy, waiting on you, or idle, as the session itself tells it.
   on('session.state', async ($, e, next) => {
     facts.status = e.status
+    facts.waitingFor = e.status === 'waiting' ? e.waitingFor : undefined
+    if (e.status === 'idle') {
+      facts.thinking = false
+    }
     ensureTimer($)
 
     return next(e)
+  })
+
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId !== undefined) {
+      return yield* next(e)
+    }
+
+    ensureTimer($)
+    const stream = next(e)
+    for (;;) {
+      const step = await stream.next()
+      if (step.done) {
+        facts.thinking = false
+        return step.value
+      }
+      facts.thinking = step.value.kind === 'thinking'
+      yield step.value
+    }
+  })
+
+  on('session.compact', async ($, e, next) => {
+    facts.compacting = true
+    ensureTimer($)
+    try {
+      return await next(e)
+    } finally {
+      facts.compacting = false
+    }
   })
 
   on('session.end', async ($, e, next) => {
@@ -128,8 +201,6 @@ export function registerMascot(on: On) {
     return next(e)
   })
 
-  // Typing is an edit that puts text in or takes some out; moving the cursor
-  // isn't.
   on('prompt.edit', async ($, e, next) => {
     if (e.inputText !== '' || e.end > e.start) {
       facts.keyAt = await $.clock.now()
@@ -139,8 +210,6 @@ export function registerMascot(on: On) {
     return next(e)
   })
 
-  // Every row the conversation keeps (a prompt, a reply, a tool result) is a
-  // sign of life: it starts the timer.
   on('session.append', async ($, e, next) => {
     ensureTimer($)
 

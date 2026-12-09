@@ -5,7 +5,7 @@ import type { Limit, Percent, Usd } from '../../types'
 import type { Meter } from '../meters'
 import { isDetailsOpen, refreshDetails, registerDetailsCommand } from './details'
 import { refreshGit } from './git'
-import { noteTurnStart } from './mascot'
+import { loadSprites, noteTurnStart } from './mascot'
 
 // Everything $.session.usage() reports (context fill, rate-limit windows,
 // cost) and the prompt cache's countdown, which runs off the same measurements.
@@ -242,6 +242,7 @@ async function store($: EngineInterface, usage: Omit<SessionUsage, 'startedAt'>)
 export function registerUsage(on: On) {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
+    await loadSprites($)
     await store($, await $.session.usage())
     await tickClock($)
     await loadCache($)
@@ -254,7 +255,7 @@ export function registerUsage(on: On) {
 
   on('turn.start', async ($, e, next) => {
     isTurnRunning = true
-    noteTurnStart()
+    noteTurnStart(await $.clock.now(), e)
     await tickCache($)
 
     return next(e)

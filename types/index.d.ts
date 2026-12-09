@@ -1,4 +1,15 @@
-export type Mood = 'idle' | 'typing' | 'waiting' | 'working' | 'done'
+export type Mood =
+  | 'idle'
+  | 'typing'
+  | 'thinking'
+  | 'charging'
+  | 'working'
+  | 'permission'
+  | 'question'
+  | 'done'
+  | 'error'
+  | 'aborted'
+  | 'compacting'
 
 export type Usd = number | null
 

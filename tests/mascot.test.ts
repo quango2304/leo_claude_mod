@@ -1,34 +1,84 @@
 import { expect, test } from 'claude-code/testing'
 
-import { moodAt } from '../hooks/features/mascot'
-import { FRAMES, svgMascot } from '../hooks/mascot'
+import { moodAt, type MascotFacts } from '../hooks/features/mascot'
+import { frameCount, getSpritePack, levelOf, moodLabel, svgMascot } from '../hooks/mascot'
+import type { Mood } from '../types'
 
-const quiet = { status: 'idle', keyAt: -Infinity, doneAt: -Infinity } as const
+const quiet: MascotFacts = {
+  status: 'idle',
+  keyAt: -Infinity,
+  chargeAt: -Infinity,
+  thinking: false,
+  compacting: false,
+  doneAt: -Infinity,
+  doneKind: 'done',
+}
 
-// Typing outranks everything (even mid-turn), then waiting on you, then a
-// busy session, then a finished turn; else she dozes. The short moods run out.
-test('the mood follows what the session is doing', () => {
+test('moodAt follows priority and timing rules', () => {
   expect(moodAt(quiet, 1000)).toBe('idle')
+
+  // Typing outranks everything for 500 ms
   expect(moodAt({ ...quiet, keyAt: 900 }, 1000)).toBe('typing')
-  expect(moodAt({ ...quiet, keyAt: 900 }, 1700)).toBe('idle')
-  expect(moodAt({ ...quiet, keyAt: 900, status: 'busy' }, 1000)).toBe('typing')
-  expect(moodAt({ ...quiet, keyAt: 900, status: 'waiting' }, 1000)).toBe('typing')
-  expect(moodAt({ ...quiet, status: 'waiting' }, 1000)).toBe('waiting')
-  expect(moodAt({ ...quiet, status: 'busy' }, 1000)).toBe('working')
-  expect(moodAt({ ...quiet, doneAt: 900 }, 1000)).toBe('done')
-  expect(moodAt({ ...quiet, doneAt: 900 }, 4000)).toBe('idle')
-  expect(moodAt({ ...quiet, status: 'busy', doneAt: 900 }, 1000)).toBe('working')
-  expect(moodAt({ ...quiet, status: 'waiting', doneAt: 900 }, 1000)).toBe('waiting')
+  expect(moodAt({ ...quiet, keyAt: 900 }, 1500)).toBe('idle')
+  expect(moodAt({ ...quiet, keyAt: 900, status: 'busy', compacting: true }, 1000)).toBe('typing')
+  expect(moodAt({ ...quiet, keyAt: 900, status: 'waiting', waitingFor: 'permission prompt' }, 1000)).toBe('typing')
+
+  // Waiting splits into permission vs question
+  expect(moodAt({ ...quiet, status: 'waiting', waitingFor: 'permission prompt' }, 1000)).toBe('permission')
+  expect(moodAt({ ...quiet, status: 'waiting', waitingFor: 'sandbox request' }, 1000)).toBe('permission')
+  expect(moodAt({ ...quiet, status: 'waiting', waitingFor: 'ask user' }, 1000)).toBe('question')
+  expect(moodAt({ ...quiet, status: 'waiting' }, 1000)).toBe('question')
+
+  // Compacting outranks busy
+  expect(moodAt({ ...quiet, compacting: true, status: 'busy' }, 1000)).toBe('compacting')
+
+  // Busy: charging (first 1.2s), thinking, else working
+  expect(moodAt({ ...quiet, status: 'busy', chargeAt: 500 }, 1000)).toBe('charging')
+  expect(moodAt({ ...quiet, status: 'busy', chargeAt: 500, thinking: true }, 1000)).toBe('charging')
+  expect(moodAt({ ...quiet, status: 'busy', chargeAt: 500, thinking: true }, 2000)).toBe('thinking')
+  expect(moodAt({ ...quiet, status: 'busy', chargeAt: 500, thinking: false }, 2000)).toBe('working')
+
+  // Post-turn outcomes last 2s
+  expect(moodAt({ ...quiet, doneAt: 900, doneKind: 'done' }, 1000)).toBe('done')
+  expect(moodAt({ ...quiet, doneAt: 900, doneKind: 'error' }, 1000)).toBe('error')
+  expect(moodAt({ ...quiet, doneAt: 900, doneKind: 'aborted' }, 1000)).toBe('aborted')
+  expect(moodAt({ ...quiet, doneAt: 900, doneKind: 'done' }, 3000)).toBe('idle')
 })
 
-test('every frame of every mood draws a transparent pixel svg', () => {
-  for (const mood of Object.keys(FRAMES) as (keyof typeof FRAMES)[]) {
-    FRAMES[mood].forEach((_, i) => {
-      const svg = svgMascot(mood, i)
-      expect(svg.startsWith('<svg')).toBe(true)
-      expect(svg.endsWith('</svg>')).toBe(true)
-      expect(svg).not.toContain('undefined')
-      expect(svg).not.toContain('NaN')
-    })
+test('moodLabel includes level for working and charging', () => {
+  expect(moodLabel('idle', 2)).toBe('idle')
+  expect(moodLabel('working', 0)).toBe('working, level 1')
+  expect(moodLabel('working', 2)).toBe(`working, level ${levelOf(2)}`)
+  expect(moodLabel('charging', 1)).toBe(`charging, level ${levelOf(1)}`)
+})
+
+test('every state x level renders valid crisp-edged SVG', () => {
+  const moods: Mood[] = [
+    'idle',
+    'typing',
+    'thinking',
+    'charging',
+    'working',
+    'permission',
+    'question',
+    'done',
+    'error',
+    'aborted',
+    'compacting',
+  ]
+  const maxLevels = Math.max(1, getSpritePack().levels.length)
+
+  for (const mood of moods) {
+    for (let agents = 0; agents < maxLevels; agents++) {
+      const count = frameCount(mood, agents)
+      for (let f = 0; f < count; f++) {
+        const svg = svgMascot(mood, f, agents)
+        expect(svg.startsWith('<svg')).toBe(true)
+        expect(svg.endsWith('</svg>')).toBe(true)
+        expect(svg).toContain('shape-rendering="crispEdges"')
+        expect(svg).not.toContain('undefined')
+        expect(svg).not.toContain('NaN')
+      }
+    }
   }
 })

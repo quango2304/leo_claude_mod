@@ -1,333 +1,338 @@
-// The pixel dog at the desktop line's left. The desktop draws pictures as SVG
-// only, and a plain image is transparent but doesn't play SMIL, so she's a
-// pixel sprite of colored squares and the animation is a few frames swapped on
-// a timer (features/mascot.ts). The head is drawn in code (ears, face, muzzle,
-// eyes, brows, nose, mouth) with an automatic outline; a frame is a look, a
-// pair of ears, a shift and a few loose pixels (a "?", hearts, zzz).
+// Desktop mascot renderer: draws a user-supplied sprite pack (loaded from
+// ~/.claude/leo-mods/sprites.json on session.start, falling back to the bundled
+// DEFAULT_SPRITE_PACK) as a crisp-edged SVG of run-length pixel rects, with
+// procedural aura, flames, lightning, sweat, "?", sparkles, and frame bob/jitter.
 
 import type { Mood } from '../types'
+import { DEFAULT_SPRITE_PACK } from './defaultSprites'
 
-export const MOOD_LABEL: Record<Mood, string> = {
-  idle: 'dozing',
-  typing: 'listening to you type',
-  waiting: 'waiting for your answer',
-  working: 'working',
-  done: 'cheering, the turn is done',
+export type SpriteFrame = {
+  w: number
+  h: number
+  colors: string[]
+  px: string
+  aura: string
 }
 
-// The head is drawn into a 34×26 grid, set into a 40×30 board: three cells
-// each side for the ears' room and the loose pixels, two above and below.
-const HEAD_COLS = 34
-const HEAD_ROWS = 26
-const MARGIN_X = 3
-const MARGIN_Y = 2
-const COLS = HEAD_COLS + 2 * MARGIN_X
-const ROWS = HEAD_ROWS + 2 * MARGIN_Y
-const PIXEL = 1.3
-export const MASCOT_WIDTH = Math.round(COLS * PIXEL)
-export const MASCOT_HEIGHT = Math.round(ROWS * PIXEL)
-
-const COLORS: Record<string, string> = {
-  o: '#3b2a1e', // outline
-  P: '#e9b57d', // fur
-  L: '#f6d3a8', // fur shine
-  Q: '#b9783f', // eye patch
-  V: '#9a5f35', // ears
-  U: '#c98a5a', // inner ears
-  C: '#fff1de', // muzzle, blaze
-  b: '#ffb3a7', // blush
-  E: '#2a1f2d', // pupils, nose, lashes
-  I: '#7a4d2a', // iris
-  B: '#4a2e1a', // brows
-  w: '#ffffff', // shine
-  M: '#a8344f', // open mouth
-  T: '#ff8fa3', // tongue
-  y: '#f6b94d', // sparkles, the "?"
-  r: '#fb7185', // hearts
-  c: '#7dd3fc', // sweat
-  z: '#9b72e0', // zzz and dots
-  d: '#6b6f85', // dim dots
+export type SpritePack = {
+  states: Record<string, SpriteFrame[]>
+  levels: SpriteFrame[][]
 }
 
-type Grid = string[][]
-const blank = (cols: number, rows: number): Grid => Array.from({ length: rows }, () => Array.from({ length: cols }, () => '.'))
-const put = (grid: Grid, x: number, y: number, ch: string) => {
-  if (grid[y]?.[x] !== undefined) {
-    grid[y]![x] = ch
-  }
-}
+// Safe single-character palette alphabet (must match scripts/sprites.ts).
+const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+,-/:;<=>?@[]^_{|}~'
+const CHAR_INDEX = new Map<string, number>([...ALPHABET].map((ch, i) => [ch, i]))
 
-// A rounded square: |dx/a|^n + |dy/b|^n <= 1, for the face and the ears.
-const inside = (x: number, y: number, cx: number, cy: number, a: number, b: number, n = 2) =>
-  Math.abs((x - cx) / a) ** n + Math.abs((y - cy) / b) ** n <= 1
+export const MASCOT_WIDTH = 44
+export const MASCOT_HEIGHT = 44
 
-type Eyes = 'open' | 'wide' | 'narrow' | 'blink' | 'happy' | 'sleep'
-type Brows = 'none' | 'raised' | 'worried' | 'focus' | 'think'
-type Mouth = 'smile' | 'grin' | 'tongue' | 'yawn' | 'o' | 'pantA' | 'pantB' | 'sad' | 'flat' | 'tiny'
-type Dot = [x: number, y: number, color: string]
-type Frame = { eyes: Eyes; wink?: boolean; look?: [number, number]; brows?: Brows; mouth: Mouth; ears?: number | [left: number, right: number]; dx?: number; dy?: number; dots?: Dot[] }
-
-const CX = 17 // the face's center column
-const EYE_Y = 12
-const EYE_X = [11, 23]
-
-// An eye around (cx, EYE_Y): brown iris, dark pupil that follows `look`, and
-// a shine; or a stroke when it is shut.
-function drawEye(grid: Grid, cx: number, eyes: Eyes, look: [number, number]) {
-  const arch = (dx: number, height: number) => Math.round(height * (1 - (dx / 3.4) ** 2))
-
-  if (eyes === 'blink') {
-    for (let dx = -3; dx <= 3; dx++) {
-      put(grid, cx + dx, EYE_Y + 2, 'E')
-    }
-
-    return
-  }
-
-  if (eyes === 'happy' || eyes === 'sleep') {
-    for (let dx = -3; dx <= 3; dx++) {
-      const y = eyes === 'happy' ? EYE_Y + 1 - arch(dx, 2) : EYE_Y + arch(dx, 2)
-      put(grid, cx + dx, y, 'E')
-      put(grid, cx + dx, y + 1, 'E')
-    }
-
-    return
-  }
-
-  const isNarrow = eyes === 'narrow'
-  const isWide = eyes === 'wide'
-  const [lx, ly] = look
-  const [ry, py] = isNarrow ? [2.5, 1] : isWide ? [4.5, 0] : [3.7, 0]
-  const [pry, pcy] = isNarrow ? [1.7, 1] : isWide ? [3.5, 0] : [2.9, 0]
-
-  for (let dy = -5; dy <= 5; dy++) {
-    for (let dx = -4; dx <= 4; dx++) {
-      if (inside(dx, dy, 0, py, 3.2, ry)) {
-        put(grid, cx + dx, EYE_Y + dy, 'I')
-      }
-
-      if (inside(dx, dy, lx, pcy + ly * (isNarrow ? 0 : 1), 2.3, pry)) {
-        put(grid, cx + dx, EYE_Y + dy, 'E')
-      }
-    }
-  }
-
-  if (isNarrow) {
-    for (let dx = -3; dx <= 3; dx++) {
-      put(grid, cx + dx, EYE_Y - 1, 'E')
-    }
-  }
-
-  const [sx, sy] = [cx + lx, EYE_Y + (isNarrow ? 1 : ly)]
-  const shine: [number, number][] = isNarrow ? [[-1, 0], [0, 0]] : isWide ? [[-1, -3], [0, -3], [-1, -2], [0, -2], [-1, -1], [1, 2], [1, 1]] : [[-1, -2], [0, -2], [-1, -1], [0, -1], [1, 2]]
-
-  for (const [dx, dy] of shine) {
-    put(grid, sx + dx, sy + dy, 'w')
-  }
-}
-
-// The left eye's brow as offsets from the eye; the inner end is at +dx, and
-// the right eye mirrors it.
-const BROWS: Record<Exclude<Brows, 'none' | 'think'>, [number, number][]> = {
-  raised: [[-2, -6], [-1, -7], [0, -7], [1, -7], [2, -6]],
-  worried: [[-2, -5], [-1, -6], [0, -6], [1, -7], [2, -8]],
-  focus: [[-2, -8], [-1, -7], [0, -7], [1, -6], [2, -5]],
-}
-
-function drawBrows(grid: Grid, brows: Brows) {
-  if (brows === 'none') {
-    return
-  }
-
-  EYE_X.forEach((cx, side) => {
-    const shape = brows === 'think' ? (side === 0 ? BROWS.raised : [[-2, -5], [-1, -5], [0, -5], [1, -5], [2, -5]] as [number, number][]) : BROWS[brows]
-
-    for (const [dx, dy] of shape) {
-      put(grid, cx + (side === 0 ? dx : -dx), EYE_Y + dy, 'B')
-    }
-  })
-}
-
-// The mouth hangs from the nose: a stem, then a line or an open mouth, as
-// [offset from the center column, row, color].
-const MOUTHS: Record<Mouth, [number, number, string][]> = {
-  smile: [[0, 21, 'E'], [0, 22, 'E'], [-2, 23, 'E'], [-1, 23, 'E'], [1, 23, 'E'], [2, 23, 'E']],
-  tongue: [[0, 21, 'E'], [-2, 22, 'E'], [-1, 22, 'E'], [0, 22, 'T'], [1, 22, 'E'], [2, 22, 'E'], ...[-1, 0, 1].map((x): [number, number, string] => [x, 23, 'T'])],
-  yawn: [[0, 21, 'E'], ...[-2, -1, 0, 1, 2].map((x): [number, number, string] => [x, 22, 'M']), ...[-3, -2, -1, 0, 1, 2, 3].map((x): [number, number, string] => [x, 23, 'M']), ...[-2, -1, 0, 1, 2].map((x): [number, number, string] => [x, 24, Math.abs(x) <= 1 ? 'T' : 'M'])],
-  grin: [[0, 21, 'E'], ...[-2, -1, 0, 1, 2].flatMap((x): [number, number, string][] => [[x, 22, 'M'], [x, 23, 'M']]), ...[-1, 0, 1].map((x): [number, number, string] => [x, 24, 'T']), [0, 25, 'T']],
-  o: [[0, 21, 'E'], ...[-1, 0, 1].flatMap((x): [number, number, string][] => [[x, 22, 'M'], [x, 23, 'M']])],
-  pantA: [[0, 21, 'E'], ...[-2, -1, 0, 1, 2].map((x): [number, number, string] => [x, 22, 'M']), ...[-1, 0, 1].flatMap((x): [number, number, string][] => [[x, 23, 'T'], [x, 24, 'T']])],
-  pantB: [[0, 21, 'E'], ...[-2, -1, 0, 1, 2].map((x): [number, number, string] => [x, 22, 'M']), ...[-1, 0, 1].flatMap((x): [number, number, string][] => [[x, 23, 'T'], [x, 24, 'T'], [x, 25, 'T']])],
-  sad: [[0, 21, 'E'], [-1, 22, 'E'], [1, 22, 'E'], [-2, 23, 'E'], [2, 23, 'E'], [-3, 24, 'E'], [3, 24, 'E']],
-  flat: [[0, 21, 'E'], [-2, 22, 'E'], [-1, 22, 'E'], [0, 22, 'E'], [1, 22, 'E'], [2, 22, 'E']],
-  tiny: [[0, 21, 'E'], [-1, 22, 'E'], [0, 22, 'E'], [1, 22, 'E']],
-}
-
-// The whole head: floppy ears behind (`earDy` lifts or drops them), the face,
-// an eye patch, a blaze and a muzzle, then eyes, brows, nose, blush and mouth,
-// and the outline around it all.
-function drawHead(frame: Frame): Grid {
-  const grid = blank(HEAD_COLS, HEAD_ROWS)
-  const [earLeft, earRight] = Array.isArray(frame.ears) ? frame.ears : [frame.ears ?? 0, frame.ears ?? 0]
-
-  for (let y = 0; y < HEAD_ROWS; y++) {
-    for (let x = 0; x < HEAD_COLS; x++) {
-      const [px, py] = [x + 0.5, y + 0.5]
-
-      if (inside(px, py, 5, 13.5 + earLeft, 4.3, 9.3) || inside(px, py, 29, 13.5 + earRight, 4.3, 9.3)) {
-        grid[y]![x] = inside(px, py, 3, 14.5 + earLeft, 1.7, 6.3) || inside(px, py, 31, 14.5 + earRight, 1.7, 6.3) ? 'U' : 'V'
-      }
-
-      if (inside(px, py, CX, 14, 12.2, 11.4, 2.6)) {
-        const isShine = ((px - 12) / 3.5) ** 2 + ((py - 5) / 1.2) ** 2 <= 1
-        const isPatch = inside(px, py, 23, 12, 5, 5, 2)
-        const isBlaze = Math.abs(px - CX) <= 1 + (py - 2) * 0.12 && py < 14
-        grid[y]![x] = isBlaze ? 'C' : isPatch ? 'Q' : isShine ? 'L' : 'P'
-      }
-
-      if (inside(px, py, CX, 20, 7.6, 5.4, 2.2) && grid[y]![x] !== '.' && grid[y]![x] !== 'V' && grid[y]![x] !== 'U') {
-        grid[y]![x] = 'C'
-      }
-    }
-  }
-
-  for (const cx of [7, 27]) {
-    for (let dx = -2; dx <= 2; dx++) {
-      if (grid[17]?.[cx + dx] === 'P') {
-        grid[17]![cx + dx] = 'b'
-      }
-    }
-  }
-
-  EYE_X.forEach((cx, side) => drawEye(grid, cx, frame.wink === true && side === 1 ? 'happy' : frame.eyes, frame.look ?? [0, 0]))
-
-  drawBrows(grid, frame.brows ?? 'none')
-
-  for (const [dx, dy] of [[-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0], [-1, 1], [0, 1], [1, 1], [0, 2]] as const) {
-    put(grid, CX + dx, 17 + dy, 'E')
-  }
-
-  put(grid, CX - 1, 17, 'w')
-
-  for (const [dx, y, ch] of MOUTHS[frame.mouth]) {
-    put(grid, CX + dx, y, ch)
-  }
-
-  const filled = grid.map(row => [...row])
-
-  for (let y = 0; y < HEAD_ROWS; y++) {
-    for (let x = 0; x < HEAD_COLS; x++) {
-      const isEmpty = filled[y]![x] === '.'
-      const hasNeighbor = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (filled[y + dy!]?.[x + dx!] ?? '.') !== '.')
-
-      if (isEmpty && hasNeighbor) {
-        grid[y]![x] = 'o'
-      }
-    }
-  }
-
-  return grid
-}
-
-// Loose pixels live in the board's right margin (cells 37-39) and its corners.
-const shape = (rows: string[], x: number, y: number, color: string): Dot[] =>
-  rows.flatMap((row, dy) => [...row].flatMap((ch, dx): Dot[] => (ch === '#' ? [[x + dx, y + dy, color]] : [])))
-
-const HEART = ['#.#', '###', '.#.']
-const Z = ['###', '.#.', '###']
-const DROP = ['.#.', '###', '###', '.#.']
-const PLUS = ['.#.', '###', '.#.']
-const BUBBLE = ['.##.', '#..#', '#..#', '.##.']
-const QUESTION = ['###', '..#', '.##', '...', '.#.']
-
-const hearts = (step: number) => [...shape(HEART, 37, 14 - 3 * (step % 4), 'r'), ...shape(HEART, 0, 8 - 2 * ((step + 2) % 4), 'r')]
-const sparkle = (step: number) => (step % 2 === 0 ? [...shape(PLUS, 0, 3, 'y'), ...shape(PLUS, 37, 10, 'y')] : [...shape(PLUS, 1, 1, 'y'), ...shape(PLUS, 36, 12, 'y')])
-const drop = (fall: number) => shape(DROP, 37, 5 + fall * 3, 'c')
-const thought = (lit: number) => [[38, 9, 1], [37, 5, 2], [37, 0, 3]].flatMap(([x, y, size], i) => shape(Array.from({ length: size! }, () => '#'.repeat(size!)), x!, y!, i === lit ? 'z' : 'd'))
-const typingDots = (n: number) => Array.from({ length: n }, (_, i) => shape(['##', '##'], 37, 8 - i * 3, 'z')).flat()
-const bubble = (step: number) => (step === 1 ? shape(['##', '##'], 24, 21, 'c') : step === 2 ? shape(BUBBLE, 24, 20, 'c') : [])
-const question = (step: number) => shape(QUESTION, 37, 2 - (step % 2), 'y')
-const zees = (step: number) => [...shape(Z, 37, 9 - (step % 2), 'z'), ...(step >= 2 ? shape(Z, 36, 3, 'z') : [])]
-
-// Each mood's loop, one frame per FRAME_TICKS of the timer (features/mascot.ts).
-
-export const FRAMES: Record<Mood, Frame[]> = {
-  // Dozing: eyes shut, slow breathing, zzz and a snot bubble.
-  idle: [0, 1, 2, 3, 4, 5].map((i): Frame => ({ eyes: 'sleep', mouth: i % 3 === 2 ? 'flat' : 'tiny', ears: 3, dy: i < 3 ? 0 : 1, dots: [...zees(i % 4), ...bubble(i % 3)] })),
-  // Listening: one ear straight up to hear, eyes up and thoughtful.
-  typing: [0, 1, 2, 3, 4, 5, 6, 7].map((i): Frame => ({
-    eyes: i === 6 ? 'blink' : 'open',
-    look: i < 4 ? [-1, -1] : [1, -1],
-    brows: 'think',
-    mouth: i % 4 === 3 ? 'tiny' : 'flat',
-    dx: i < 4 ? 0 : 1,
-    ears: [-4, 0],
-    dots: thought(i % 4),
-  })),
-  // Waiting on you (a permission prompt, a question): ears up, eyes wide on
-  // you, head tilting side to side under a bobbing "?".
-  waiting: [0, 1, 2, 3].map((i): Frame => ({
-    eyes: i === 3 ? 'blink' : 'wide',
-    look: [0, 1],
-    brows: 'raised',
-    mouth: i % 2 === 0 ? 'o' : 'smile',
-    dx: i < 2 ? -1 : 1,
-    ears: i < 2 ? [-3, -1] : [-1, -3],
-    dots: question(i),
-  })),
-  working: [0, 1, 2, 3, 4, 5].map((i): Frame => ({ eyes: 'narrow', look: [[-1, 0, 1, 0, -1, 1][i]!, 0], brows: 'focus', mouth: i % 2 === 0 ? 'pantA' : 'pantB', dy: i % 2, ears: i % 2 === 0 ? 0 : 2, dots: [...sparkle(i), ...(i % 3 === 2 ? drop(i % 2) : [])] })),
-  done: [0, 1, 2, 3, 4, 5, 6, 7].map((i): Frame => ({ eyes: 'happy', mouth: i % 4 < 2 ? 'grin' : 'tongue', ears: i % 2 === 0 ? -1 : 3, dy: [0, -3, -5, -3, 0, -3, -5, -3][i]!, dx: i % 4 === 1 ? -1 : i % 4 === 3 ? 1 : 0, dots: [...hearts(i), ...sparkle(i)] })),
-}
-
-// Ticks (features/mascot.ts) each frame of a mood stays: the lively moods step
-// fast, a sleeping dog breathes slowly.
 export const FRAME_TICKS: Record<Mood, number> = {
-  idle: 3,
-  typing: 2,
-  waiting: 3,
-  working: 1,
-  done: 1,
+  idle: 4,
+  typing: 1,
+  thinking: 3,
+  charging: 1,
+  working: 2,
+  permission: 3,
+  question: 3,
+  done: 2,
+  error: 3,
+  aborted: 2,
+  compacting: 4,
 }
 
-// The frame on the board as rows of cell codes.
-function rowsOf(frame: Frame) {
-  const board = blank(COLS, ROWS)
+const MOOD_TEXT: Record<Mood, string> = {
+  idle: 'idle',
+  typing: 'typing',
+  thinking: 'thinking',
+  charging: 'charging',
+  working: 'working',
+  permission: 'permission',
+  question: 'question',
+  done: 'done',
+  error: 'error',
+  aborted: 'aborted',
+  compacting: 'compacting',
+}
 
-  drawHead(frame).forEach((row, y) => row.forEach((ch, x) => ch !== '.' && put(board, x + MARGIN_X + (frame.dx ?? 0), y + MARGIN_Y + (frame.dy ?? 0), ch)))
+let activePack: SpritePack = DEFAULT_SPRITE_PACK
 
-  for (const [x, y, key] of frame.dots ?? []) {
-    put(board, x, y, key)
+export function setSpritePack(pack: SpritePack) {
+  activePack = pack
+}
+
+export function getSpritePack(): SpritePack {
+  return activePack
+}
+
+export function isValidSpritePack(value: unknown): value is SpritePack {
+  if (typeof value !== 'object' || value === null) return false
+  const v = value as Record<string, unknown>
+  if (typeof v.states !== 'object' || v.states === null || !Array.isArray(v.levels)) return false
+  const states = v.states as Record<string, unknown>
+  if (!Array.isArray(states.idle) || states.idle.length === 0) return false
+  return true
+}
+
+export function levelOf(agents: number, pack: SpritePack = activePack): number {
+  const max = Math.max(1, pack.levels.length)
+  return Math.min(max, 1 + Math.max(0, Math.floor(agents)))
+}
+
+export function moodLabel(mood: Mood, agents = 0, pack: SpritePack = activePack): string {
+  return mood === 'working' || mood === 'charging'
+    ? `${MOOD_TEXT[mood]}, level ${levelOf(agents, pack)}`
+    : MOOD_TEXT[mood]
+}
+
+function resolveFrames(mood: Mood, agents: number, pack: SpritePack): SpriteFrame[] {
+  const s = pack.states
+  const idle = s.idle ?? DEFAULT_SPRITE_PACK.states.idle!
+  const idleBlink = s['idle-blink'] ?? idle
+  const typing = s.typing ?? idle
+  const question = s.question ?? idle
+  const error = s.error ?? idle
+
+  switch (mood) {
+    case 'idle':
+      return idle.length > 1 ? idle : [idle[0]!, idle[0]!, idle[0]!, idleBlink[0]!]
+    case 'typing':
+      return typing
+    case 'thinking':
+      return s.thinking ?? idle
+    case 'charging':
+      return s.charging ?? typing
+    case 'working': {
+      const lvl = levelOf(agents, pack)
+      return pack.levels[lvl - 1] ?? idle
+    }
+    case 'permission':
+      return s.permission ?? question
+    case 'question':
+      return question
+    case 'done':
+      return s.done ?? idle
+    case 'error':
+      return error
+    case 'aborted':
+      return s.aborted ?? error
+    case 'compacting':
+      return s.compacting ?? idleBlink
+  }
+}
+
+export function frameCount(mood: Mood, agents = 0, pack: SpritePack = activePack): number {
+  if (mood === 'working' || mood === 'charging' || mood === 'done' || mood === 'typing') {
+    return Math.max(2, resolveFrames(mood, agents, pack).length)
+  }
+  return Math.max(1, resolveFrames(mood, agents, pack).length)
+}
+
+function lightenHex(hex: string, amount = 0.55): string {
+  const r = parseInt(hex.slice(1, 3), 16)
+  const g = parseInt(hex.slice(3, 5), 16)
+  const b = parseInt(hex.slice(5, 7), 16)
+  const lr = Math.min(255, Math.round(r + (255 - r) * amount))
+  const lg = Math.min(255, Math.round(g + (255 - g) * amount))
+  const lb = Math.min(255, Math.round(b + (255 - b) * amount))
+  return `#${((1 << 24) + (lr << 16) + (lg << 8) + lb).toString(16).slice(1)}`
+}
+
+function rectRuns(rows: (string | null)[][], ox = 0, oy = 0, opacity?: number): string {
+  let out = ''
+  const opAttr = opacity !== undefined ? ` opacity="${opacity}"` : ''
+  for (let y = 0; y < rows.length; y++) {
+    const row = rows[y]!
+    let x = 0
+    while (x < row.length) {
+      const col = row[x]
+      if (col === null) {
+        x++
+        continue
+      }
+      let end = x + 1
+      while (end < row.length && row[end] === col) end++
+      out += `<rect x="${x + ox}" y="${y + oy}" width="${end - x}" height="1" fill="${col}"${opAttr}/>`
+      x = end
+    }
+  }
+  return out
+}
+
+function buildAura(sprite: SpriteFrame, pad: number, frame: number, intense: boolean): string {
+  const bw = sprite.w + pad * 2
+  const bh = sprite.h + pad * 2
+  const solid = Array.from({ length: bh }, () => Array<boolean>(bw).fill(false))
+
+  for (let y = 0; y < sprite.h; y++) {
+    for (let x = 0; x < sprite.w; x++) {
+      if (sprite.px[y * sprite.w + x] !== '.') {
+        solid[y + pad]![x + pad] = true
+      }
+    }
   }
 
-  return board
+  const inner: (string | null)[][] = Array.from({ length: bh }, () => Array<string | null>(bw).fill(null))
+  const outer: (string | null)[][] = Array.from({ length: bh }, () => Array<string | null>(bw).fill(null))
+  const innerCol = lightenHex(sprite.aura, 0.58)
+  const outerCol = sprite.aura
+
+  const hasNeighbor = (x: number, y: number, r: number) => {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (dx === 0 && dy === 0) continue
+        if (Math.abs(dx) + Math.abs(dy) > r + 1) continue
+        if (solid[y + dy]?.[x + dx]) return true
+      }
+    }
+    return false
+  }
+
+  for (let y = 1; y < bh - 1; y++) {
+    for (let x = 1; x < bw - 1; x++) {
+      if (solid[y]![x]) continue
+      if (hasNeighbor(x, y, 1)) {
+        inner[y]![x] = innerCol
+      } else if (hasNeighbor(x, y, 2) && ((x + y + frame) % 2 === 0 || intense)) {
+        outer[y]![x] = outerCol
+      }
+    }
+  }
+
+  // Flames rising from the top silhouette
+  for (let x = pad; x < bw - pad; x++) {
+    let topY = -1
+    for (let y = pad; y < bh - pad; y++) {
+      if (solid[y]![x]) {
+        topY = y
+        break
+      }
+    }
+    if (topY > 3 && (x + frame) % 3 === 0) {
+      const flameH = intense ? 3 + ((x + frame) % 2) : 2
+      for (let f = 1; f <= flameH; f++) {
+        const fy = topY - f
+        if (fy >= 0) {
+          outer[fy]![x] = f === 1 ? innerCol : outerCol
+        }
+      }
+    }
+  }
+
+  return rectRuns(outer, 0, 0, intense ? 0.78 : 0.6) + rectRuns(inner, 0, 0, 0.9)
 }
 
-// One frame as an SVG: runs of one color in a row are one rect; transparent
-// where there is no pixel.
-export function svgMascot(mood: Mood, index: number) {
-  const frames = FRAMES[mood]
-  const rects: string[] = []
+function drawLightning(bw: number, bh: number, frame: number): string {
+  const c1 = '#e0f7ff'
+  const c2 = '#7dd3fc'
+  const pts: [number, number, string][] =
+    frame % 2 === 0
+      ? [
+          [4, 10, c1], [3, 12, c2], [5, 13, c1], [4, 15, c2],
+          [bw - 5, 16, c1], [bw - 4, 18, c2], [bw - 6, 19, c1], [bw - 5, 21, c2],
+        ]
+      : [
+          [5, 22, c1], [4, 24, c2], [6, 25, c1], [5, 27, c2],
+          [bw - 4, 8, c1], [bw - 5, 10, c2], [bw - 3, 11, c1], [bw - 4, 13, c2],
+        ]
+  return pts
+    .filter(([x, y]) => x >= 0 && x < bw && y >= 0 && y < bh)
+    .map(([x, y, fill]) => `<rect x="${x}" y="${y}" width="1" height="2" fill="${fill}"/>`)
+    .join('')
+}
 
-  rowsOf(frames[index % frames.length]!).forEach((row, y) => {
-    for (let x = 0; x < row.length; ) {
-      const ch = row[x]!
-      let end = x
+function drawQuestionMark(bw: number, frame: number): string {
+  const ox = bw - 8
+  const oy = 3 + (frame % 2)
+  const y = '#f6b94d'
+  const pts = [
+    [1, 0], [2, 0], [3, 0],
+    [0, 1], [4, 1],
+    [3, 2],
+    [2, 3],
+    [2, 5],
+  ]
+  return pts.map(([dx, dy]) => `<rect x="${ox + dx!}" y="${oy + dy!}" width="1" height="1" fill="${y}"/>`).join('')
+}
 
-      while (row[end + 1] === ch) {
-        end += 1
+function drawSweat(bw: number, frame: number): string {
+  const x = bw - 8
+  const y = 14 + (frame % 2)
+  return `<rect x="${x}" y="${y}" width="1" height="1" fill="#e0f7ff"/><rect x="${x}" y="${y + 1}" width="2" height="2" fill="#7dd3fc"/>`
+}
+
+function drawSparkles(bw: number, bh: number, frame: number): string {
+  const y1 = '#f6b94d'
+  const y2 = '#ffffff'
+  const stars: [number, number, string][] =
+    frame % 2 === 0
+      ? [[6, 7, y1], [bw - 7, 10, y2], [8, bh - 10, y2], [bw - 8, bh - 9, y1]]
+      : [[9, 5, y2], [bw - 9, 7, y1], [5, bh - 12, y1], [bw - 6, bh - 13, y2]]
+  return stars
+    .map(
+      ([cx, cy, fill]) =>
+        `<rect x="${cx - 1}" y="${cy}" width="3" height="1" fill="${fill}"/><rect x="${cx}" y="${cy - 1}" width="1" height="3" fill="${fill}"/>`,
+    )
+    .join('')
+}
+
+export function svgMascot(mood: Mood, index: number, agents = 0, pack: SpritePack = activePack): string {
+  const frames = resolveFrames(mood, agents, pack)
+  const sprite = frames[Math.abs(index) % frames.length]!
+  const pad = 6
+  const bw = sprite.w + pad * 2
+  const bh = sprite.h + pad * 2
+  const lvl = levelOf(agents, pack)
+
+  // Small jitter / bob per frame
+  let dx = 0
+  let dy = 0
+  if (mood === 'charging') {
+    dx = index % 2 === 0 ? -1 : 1
+    dy = (index >> 1) % 2 === 0 ? 0 : -1
+  } else if (mood === 'working' || mood === 'done') {
+    dy = index % 2 === 0 ? 0 : -1
+  } else if (mood === 'typing') {
+    dx = index % 2 === 0 ? 0 : 1
+  }
+
+  // Sprite pixel rows
+  const spriteRows: (string | null)[][] = []
+  for (let y = 0; y < sprite.h; y++) {
+    const row: (string | null)[] = []
+    for (let x = 0; x < sprite.w; x++) {
+      const ch = sprite.px[y * sprite.w + x]!
+      if (ch === '.') {
+        row.push(null)
+      } else {
+        const ci = CHAR_INDEX.get(ch)
+        row.push(ci !== undefined ? (sprite.colors[ci] ?? null) : null)
       }
-
-      if (COLORS[ch] !== undefined) {
-        rects.push(`<rect x="${+(x * PIXEL).toFixed(2)}" y="${+(y * PIXEL).toFixed(2)}" width="${+((end - x + 1) * PIXEL).toFixed(2)}" height="${+PIXEL.toFixed(2)}" fill="${COLORS[ch]}"/>`)
-      }
-
-      x = end + 1
     }
-  })
+    spriteRows.push(row)
+  }
+
+  let layers = ''
+  if (mood === 'charging' || mood === 'working') {
+    layers += buildAura(sprite, pad, index, mood === 'charging' || lvl >= 2)
+  }
+  layers += rectRuns(spriteRows, pad + dx, pad + dy)
+
+  if ((mood === 'working' || mood === 'charging') && lvl >= 2) {
+    layers += drawLightning(bw, bh, index)
+  }
+  if (mood === 'typing') {
+    layers += drawSweat(bw, index)
+  }
+  if (mood === 'permission' || mood === 'question') {
+    layers += drawQuestionMark(bw, index)
+  }
+  if (mood === 'done') {
+    layers += drawSparkles(bw, bh, index)
+  }
 
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${MASCOT_WIDTH}" height="${MASCOT_HEIGHT}" viewBox="0 0 ${+(COLS * PIXEL).toFixed(2)} ${+(ROWS * PIXEL).toFixed(2)}" shape-rendering="crispEdges">` +
-    rects.join('') +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${MASCOT_WIDTH}" height="${MASCOT_HEIGHT}" viewBox="0 0 ${bw} ${bh}" shape-rendering="crispEdges">` +
+    layers +
     `</svg>`
   )
 }

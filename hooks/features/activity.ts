@@ -3,7 +3,7 @@ import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { AgentRow } from '../../types'
 import { refreshGit } from './git'
-import { noteTurnEnd } from './mascot'
+import { noteAgents, noteTurnEnd } from './mascot'
 
 // What the session is doing: how many subagents are running, and each one
 // in a row for the details pane.
@@ -49,6 +49,7 @@ async function refreshAgents($: EngineInterface) {
 
   // Written only when changed: each write redraws the line and the pane, and
   // this polls every 2s while an agent runs.
+  noteAgents(running, await $.clock.now())
   if ((await read($, runningAgents)) !== running) {
     await update($, runningAgents, () => running)
   }

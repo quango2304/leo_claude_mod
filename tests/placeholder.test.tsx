@@ -13,7 +13,7 @@ test('a fresh session shows placeholders on the desktop', async $ => {
   })
 
   const [mascot, ...bars] = await ui.findAll({ type: 'Svg' })
-  expect(mascot?.props.alt).toBe('Mascot, dozing')
+  expect(mascot?.props.alt).toBe('Mascot, idle')
   expect((await ui.find({ key: 'summary' }))?.text).toBe('$0.00')
   expect(bars.map(b => b.props.alt)).toEqual(['cache 00m', 'context 00%', '5h 00% 0h00m', 'week 00% --- -:-- --'])
   expect(bars.map(b => [b.props.width, b.props.height])).toEqual(PLACEHOLDER_METERS.map(m => [meterSize(m).width, meterSize(m).height]))
