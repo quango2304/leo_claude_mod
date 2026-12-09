@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AgentRow, ContextDetail, Git, Limit, Mood, Percent, Usd } from '../types'
+import type { AgentRow, ContextDetail, Git, Limit, Mood, Percent, PromptNode, Usd } from '../types'
 import { agentStatusText, listedMcp, modelLabel, tokensLabel } from './details'
 import { agentsLabel, registerActivity } from './features/activity'
 import { DETAILS_PANE, isDetailsOpen, openDetails, registerDetails } from './features/details'
@@ -27,6 +27,8 @@ const contextDetail = atom({ plugin: 'leo-mods', key: 'contextDetail' } as const
 const agents = atom({ plugin: 'leo-mods', key: 'agents' } as const, [] as AgentRow[])
 const mcpOpen = atom({ plugin: 'leo-mods', key: 'mcpOpen' } as const, [] as string[])
 const connectorNames = atom({ plugin: 'leo-mods', key: 'connectorNames' } as const, {} as Record<string, string>)
+const promptOutline = atom({ plugin: 'leo-mods', key: 'promptOutline' } as const, null as PromptNode[] | null)
+const promptOpen = atom({ plugin: 'leo-mods', key: 'promptOpen' } as const, [] as string[])
 
 // The details pane's bars, wider than the line's.
 const PANE_BAR_PX = 300
@@ -174,8 +176,9 @@ export const register: Register = on => {
   })
 
   // The details pane: what the line doesn't show. The context by category
-  // (an SVG bar on the desktop, a text bar in the terminal), the agents with
-  // their model and what they're doing, and the MCP servers connected.
+  // (an SVG bar on the desktop, a text bar in the terminal), the request the
+  // model gets part by part, the agents with their model and what they're
+  // doing, and the MCP servers connected.
   on('ui.render', { component: 'Pane', requestId: DETAILS_PANE }, async ($, e) => {
     const elements = $.ui.resolve(e)
     const { Box, Text } = elements
@@ -186,6 +189,8 @@ export const register: Register = on => {
     const percent = await read($, contextPercent)
     const open = await read($, mcpOpen)
     const servers = detail === null ? [] : listedMcp(detail.mcp, await read($, connectorNames))
+    const outline = await read($, promptOutline)
+    const opened = await read($, promptOpen)
     const { Button } = elements
 
     const section = (title: string, ...body: unknown[]) => (
@@ -203,6 +208,42 @@ export const register: Register = on => {
         <Svg key="bar" source={svgMeter(meter, PANE_BAR_PX)} alt={meterAlt(meter)} width={PANE_BAR_PX} height={meterSize(meter).height} />
       )
     }
+    // One part of the request: a click opens it to its first lines and the
+    // parts it holds, another closes it. A part with neither is a plain row.
+    const promptPart = (node: PromptNode, depth: number): unknown => {
+      const isOpenable = (node.children?.length ?? 0) > 0 || (node.preview?.length ?? 0) > 0
+      const isOpen = isOpenable && opened.includes(node.key)
+      const facts = [node.note, node.tokens === null ? null : `~${tokensLabel(node.tokens)}`].filter(Boolean).join(' · ')
+      const words = [node.label, ...(facts === '' ? [] : [<Text key="facts" dimColor> {facts}</Text>])]
+
+      return (
+        <Box key={node.key} flexDirection="column" paddingLeft={depth === 0 ? 0 : 2}>
+          {isOpenable ? (
+            <Button
+              key={`prompt:${node.key}`}
+              label={node.label}
+              plain
+              onPress={() => update($, promptOpen, keys => (keys.includes(node.key) ? keys.filter(k => k !== node.key) : [...keys, node.key]))}
+            >
+              <Text dimColor>{isOpen ? '▾' : '▸'}</Text> {words}
+            </Button>
+          ) : (
+            <Text wrap="truncate">  {words}</Text>
+          )}
+          {isOpen && (node.preview?.length ?? 0) > 0 && (
+            <Box flexDirection="column" paddingLeft={4}>
+              {node.preview!.map((line, i) => (
+                <Text key={`line:${i}`} dimColor wrap="truncate">
+                  {line}
+                </Text>
+              ))}
+              {(node.more ?? 0) > 0 && <Text dimColor italic>(+{node.more} more lines)</Text>}
+            </Box>
+          )}
+          {isOpen && ((node.children ?? []).map(child => promptPart(child, depth + 1)) as never)}
+        </Box>
+      )
+    }
     const statusColor = (status: string) => (status === 'running' ? 'success' : status === 'failed' || status === 'killed' ? 'error' : status === 'waiting' ? 'warning' : 'inactive')
 
     return (
@@ -217,6 +258,10 @@ export const register: Register = on => {
               <Text dimColor>{tokensLabel(c.tokens)}</Text>
             </Box>
           )),
+        )}
+        {section(
+          'Prompt',
+          ...(outline === null ? [<Text dimColor>Known after the first response.</Text>] : outline.map(node => promptPart(node, 0))),
         )}
         {section(
           'Agents',

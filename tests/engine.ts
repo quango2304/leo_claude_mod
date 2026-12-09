@@ -5,13 +5,23 @@ import { mock } from 'claude-code/testing'
 // git commands as `repo` says at the time they run: a repository on its
 // branch, in a linked worktree or the main checkout; null, none. `opened`
 // lists the panes the plugin asked for, `closed` those it closed. `mcpTools`
-// are the MCP tools the context breakdown and the tool list hold.
+// are the MCP tools the context breakdown and the tool list hold. `prompt`
+// is what $.prompt.compose and $.session.messages({ as: 'api' }) answer, and
+// `composed` counts the composes.
 export type Repo = { branch: string; worktree: boolean } | null
 
-export function fakeEngine(on: On, repo: Repo, mcpTools: readonly { name: string; serverName: string; tokens: number; isLoaded: boolean; description?: string }[] = []) {
+export type FakePrompt = { sections: { id: string; text: string; scope: 'shared' | 'session' }[]; messages: unknown[] }
+
+export function fakeEngine(
+  on: On,
+  repo: Repo,
+  mcpTools: readonly { name: string; serverName: string; tokens: number; isLoaded: boolean; description?: string }[] = [],
+  prompt: FakePrompt = { sections: [], messages: [] },
+) {
   const clock = mock.clock(on)
   const opened: string[] = []
   const closed: string[] = []
+  const composed = { count: 0 }
   mock.store(on)
   mock.env(on, {})
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -32,6 +42,12 @@ export function fakeEngine(on: On, repo: Repo, mcpTools: readonly { name: string
     return { value: { isPlaced: true } as never }
   })
   on('tool.list', () => ({ value: mcpTools.map(t => ({ name: t.name, description: t.description ?? '', mcp: true })) as never }))
+  on('prompt.compose', () => {
+    composed.count += 1
+
+    return { sections: prompt.sections }
+  })
+  on('session.messages', () => ({ value: prompt.messages as never }))
   on('ui.close', (_, e) => {
     closed.push(e.id)
 
@@ -50,5 +66,5 @@ export function fakeEngine(on: On, repo: Repo, mcpTools: readonly { name: string
     return { value: { exitCode: repo === null ? 128 : 0, stdout, stderr: '' } as never }
   })
 
-  return { clock, opened, closed }
+  return { clock, opened, closed, composed }
 }

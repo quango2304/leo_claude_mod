@@ -19,6 +19,13 @@ export type ContextDetail = { tokens: number; window: number; categories: { name
 // how it stands, since when, and its tokens.
 export type AgentRow = { id: string; type: string; model: string | null; doing: string; status: string; startTime: number; tokens: number }
 
+// One part of the request the model gets, for the details pane's Prompt
+// section: a system prompt section, a group of tools, a message, a reminder
+// in one. `tokens` is an estimate (null where none is known), `preview` the
+// first lines of its text and `more` how many lines follow them; `children`
+// are what it opens to.
+export type PromptNode = { key: string; label: string; tokens: number | null; note?: string; preview?: string[]; more?: number; children?: PromptNode[] }
+
 export type Limit = { kind: string; percentUsed: number; resetsAt?: string }
 
 declare module 'claude-code' {
@@ -41,6 +48,11 @@ declare module 'claude-code' {
       mcpOpen: string[]
       // A claude.ai connector's likely name, by its MCP server's id.
       connectorNames: Record<string, string>
+      // The request's parts in the order the model reads them (system prompt,
+      // tools, messages); null until the pane first opens.
+      promptOutline: PromptNode[] | null
+      // The Prompt section's parts opened by a click, by key.
+      promptOpen: string[]
     }
   }
 }
