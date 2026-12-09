@@ -22,6 +22,7 @@ const cacheLeftMs = atom({ plugin: 'leo-mods', key: 'cacheLeftMs' } as const, nu
 const cacheTtlMs = atom({ plugin: 'leo-mods', key: 'cacheTtlMs' } as const, null as number | null)
 const mascotMood = atom({ plugin: 'leo-mods', key: 'mascotMood' } as const, 'idle' as Mood)
 const mascotFrame = atom({ plugin: 'leo-mods', key: 'mascotFrame' } as const, 0)
+const mascotLevel = atom({ plugin: 'leo-mods', key: 'mascotLevel' } as const, 0)
 const nowMs = atom({ plugin: 'leo-mods', key: 'nowMs' } as const, 0)
 const git = atom({ plugin: 'leo-mods', key: 'git' } as const, null as Git)
 const contextDetail = atom({ plugin: 'leo-mods', key: 'contextDetail' } as const, null as ContextDetail)
@@ -113,6 +114,7 @@ export const register: Register = on => {
     const { summary } = line
     const mood = await read($, mascotMood)
     const frame = await read($, mascotFrame)
+    const level = await read($, mascotLevel)
     const running = await read($, runningAgents)
     const branchColor = summary.worktree ? WORKTREE_COLOR : BRANCH_COLOR
 
@@ -122,7 +124,7 @@ export const register: Register = on => {
           {/* Clicking the dog opens the details pane: a see-through Client
               (dogHit.tsx) over her catches the click, as an Svg takes none. */}
           <Box position="relative" flexShrink={0}>
-            <Svg source={svgMascot(mood, frame, running)} alt={`Mascot, ${moodLabel(mood, running)}`} width={MASCOT_WIDTH} height={MASCOT_HEIGHT} />
+            <Svg source={svgMascot(mood, frame, running, undefined, level)} alt={`Mascot, ${moodLabel(mood, running, undefined, level)}`} width={MASCOT_WIDTH} height={MASCOT_HEIGHT} />
             <Box position="absolute" top={0} left={0} width="100%" height="100%">
               <Client key={DOG_HIT} module="./dogHit.tsx" width="100%" height={DOG_HIT_ROWS} />
             </Box>

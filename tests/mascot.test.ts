@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { moodAt, type MascotFacts } from '../hooks/features/mascot'
+import { moodAt, powerLevelAt, type MascotFacts } from '../hooks/features/mascot'
 import { frameCount, getSpritePack, levelOf, moodLabel, svgMascot } from '../hooks/mascot'
 import type { Mood } from '../types'
 
@@ -145,4 +145,21 @@ test('sparks rise from level 3', () => {
   expect(sparked(1)).toBe(false)
   expect(sparked(2)).toBe(true)
   expect(sparked(3)).toBe(true)
+})
+
+test('typing and other moods keep Super Saiyan level while powered', () => {
+  expect(powerLevelAt(quiet, 1000, 0)).toBe(0)
+  expect(powerLevelAt({ ...quiet, status: 'busy' }, 1000, 0)).toBe(1)
+  expect(powerLevelAt({ ...quiet, status: 'busy' }, 1000, 2)).toBe(3)
+  expect(powerLevelAt({ ...quiet, status: 'waiting' }, 1000, 1)).toBe(2)
+  expect(powerLevelAt({ ...quiet, doneAt: 900 }, 1000, 0)).toBe(1)
+  expect(powerLevelAt({ ...quiet, doneAt: 900 }, 4000, 0)).toBe(0)
+
+  const pack = getSpritePack()
+  const ssjAura = pack.levels[0]![0]!.aura
+  const typingPowered = svgMascot('typing', 0, 0, pack, 1)
+  assertValidSvg(typingPowered)
+  expect(typingPowered).toContain(ssjAura)
+  assertValidSvg(svgMascot('done', 0, 1, pack, 2))
+  assertValidSvg(svgMascot('permission', 0, 2, pack, 3))
 })

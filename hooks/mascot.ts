@@ -92,9 +92,10 @@ export function levelOf(agents: number, pack: SpritePack = activePack): number {
   return Math.min(max, 1 + Math.max(0, Math.floor(agents)))
 }
 
-export function moodLabel(mood: Mood, agents = 0, pack: SpritePack = activePack): string {
-  return mood === 'working' || mood === 'charging'
-    ? `${MOOD_TEXT[mood]}, level ${levelOf(agents, pack)}`
+export function moodLabel(mood: Mood, agents = 0, pack: SpritePack = activePack, levelOverride?: number): string {
+  const lvl = levelOverride !== undefined ? levelOverride : (mood === 'working' || mood === 'charging' ? levelOf(agents, pack) : 0)
+  return lvl > 0 && (mood === 'working' || mood === 'charging')
+    ? `${MOOD_TEXT[mood]}, level ${lvl}`
     : MOOD_TEXT[mood]
 }
 
@@ -439,6 +440,71 @@ function drawSparks(solid: boolean[][], color: string, level: number, frame: num
   return out
 }
 
+// Find the chin row (bottom-most solid pixel in the central face band) so
+// expressions align even when long hair (e.g. SSJ3) hangs below the chin.
+function chinOf(sprite: SpriteFrame): { cx: number; chinY: number } {
+  const x0 = Math.floor(sprite.w * 0.35)
+  const x1 = Math.ceil(sprite.w * 0.65)
+  let chinY = sprite.h - 1
+  for (let y = sprite.h - 1; y >= 0; y--) {
+    let found = false
+    for (let x = x0; x <= x1; x++) {
+      if (sprite.px[y * sprite.w + x] !== '.') {
+        found = true
+        break
+      }
+    }
+    if (found) {
+      chinY = y
+      break
+    }
+  }
+  return { cx: Math.floor(sprite.w / 2), chinY }
+}
+
+// Overlay the facial expression from `exprSprite` onto the transformed hair/head
+// of `levelSprite`, keeping the transformation's silhouette and hair color.
+function composeTransformed(levelSprite: SpriteFrame, exprSprite: SpriteFrame): SpriteFrame {
+  const lc = chinOf(levelSprite)
+  const ec = chinOf(exprSprite)
+  const dx = lc.cx - ec.cx
+  const dy = lc.chinY - ec.chinY
+  const palette = [...levelSprite.colors]
+  const colorToChar = new Map<string, string>(palette.map((c, i) => [c, ALPHABET[i]!]))
+  const chars = [...levelSprite.px]
+
+  for (let y = ec.chinY - 12; y <= ec.chinY - 1; y++) {
+    for (let x = ec.cx - 6; x <= ec.cx + 6; x++) {
+      const nx = x + dx
+      const ny = y + dy
+      if (x < 0 || x >= exprSprite.w || y < 0 || y >= exprSprite.h) continue
+      if (nx < 0 || nx >= levelSprite.w || ny < 0 || ny >= levelSprite.h) continue
+      const ch = exprSprite.px[y * exprSprite.w + x]!
+      if (ch === '.' || levelSprite.px[ny * levelSprite.w + nx] === '.') continue
+      const ci = CHAR_INDEX.get(ch)
+      const hex = ci === undefined ? undefined : exprSprite.colors[ci]
+      if (!hex) continue
+      // Skip dark hair bangs at the top of the expression window
+      const r = parseInt(hex.slice(1, 3), 16)
+      const g = parseInt(hex.slice(3, 5), 16)
+      const b = parseInt(hex.slice(5, 7), 16)
+      if (y < ec.chinY - 9 && Math.max(r, g, b) < 45) continue
+
+      let outCh = colorToChar.get(hex)
+      if (outCh === undefined && palette.length < ALPHABET.length) {
+        outCh = ALPHABET[palette.length]!
+        palette.push(hex)
+        colorToChar.set(hex, outCh)
+      }
+      if (outCh !== undefined) {
+        chars[ny * levelSprite.w + nx] = outCh
+      }
+    }
+  }
+
+  return { ...levelSprite, colors: palette, px: chars.join('') }
+}
+
 // Room around the head for the aura, flames, lightning and marks.
 const PAD = 6
 
@@ -447,9 +513,15 @@ const PAD = 6
 // dark) behind and its marks in front. `agents` is how many subagents run:
 // the working level. Level 1 crackles like level 2; from level 3 sparks rise
 // through the aura.
-export function svgMascot(mood: Mood, index: number, agents = 0, pack: SpritePack = activePack): string {
+export function svgMascot(mood: Mood, index: number, agents = 0, pack: SpritePack = activePack, levelOverride?: number): string {
+  const level = levelOverride !== undefined ? levelOverride : levelOf(agents, pack)
+  const powered = level > 0 && (levelOverride !== undefined || mood === 'working' || mood === 'charging')
   const frames = resolveFrames(mood, agents, pack)
-  const sprite = spriteAt(mood, frames, index, pack)
+  const exprSprite = spriteAt(mood, frames, index, pack)
+  const levelFrames = powered ? (pack.levels[level - 1] ?? frames) : frames
+  const levelSprite = spriteAt(mood, levelFrames, index, pack)
+  const sprite = powered && mood !== 'working' ? composeTransformed(levelSprite, exprSprite) : (powered ? levelSprite : exprSprite)
+
   const box = boxOf(pack)
   const bw = box.w + PAD * 2
   const bh = box.h + PAD * 2
@@ -457,8 +529,7 @@ export function svgMascot(mood: Mood, index: number, agents = 0, pack: SpritePac
   const step = Math.abs(index) % motion.frames
   const dx = motion.dx?.[step] ?? 0
   const dy = motion.dy?.[step] ?? 0
-  const level = levelOf(agents, pack)
-  const target = pack.levels[level - 1]?.[0] ?? sprite
+  const target = powered ? (pack.levels[level - 1]?.[0] ?? levelSprite) : sprite
 
   const cells = grid(bw, bh)
   const solid = Array.from({ length: bh }, () => Array<boolean>(bw).fill(false))
@@ -476,7 +547,6 @@ export function svgMascot(mood: Mood, index: number, agents = 0, pack: SpritePac
     }
   }
 
-  const powered = mood === 'working' || mood === 'charging'
   let behind = ''
   if (powered) {
     behind = drawAura(solid, lookOf(target).aura, index, mood === 'charging' && step < 2 ? 0 : 1)

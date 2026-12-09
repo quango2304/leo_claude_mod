@@ -2,11 +2,12 @@ import { atom, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { Mood } from '../../types'
-import { FRAME_TICKS, frameCount, isValidSpritePack, setSpritePack } from '../mascot'
+import { FRAME_TICKS, frameCount, isValidSpritePack, levelOf, setSpritePack } from '../mascot'
 import { DEFAULT_SPRITE_PACK } from '../defaultSprites'
 
 const mascotMood = atom({ plugin: 'leo-mods', key: 'mascotMood' } as const, 'idle' as Mood)
 const mascotFrame = atom({ plugin: 'leo-mods', key: 'mascotFrame' } as const, 0)
+const mascotLevel = atom({ plugin: 'leo-mods', key: 'mascotLevel' } as const, 0)
 
 const TICK_MS = 200
 const TYPING_MS = 500
@@ -55,6 +56,13 @@ export function moodAt(facts: MascotFacts, now: number): Mood {
   return now - facts.doneAt < DONE_MS ? facts.doneKind : 'idle'
 }
 
+export function powerLevelAt(facts: MascotFacts, now: number, agents: number): number {
+  if (facts.status === 'busy' || facts.status === 'waiting' || facts.compacting || agents > 0 || now - facts.doneAt < DONE_MS) {
+    return levelOf(agents)
+  }
+  return 0
+}
+
 const NEVER = -Infinity
 const facts: MascotFacts = {
   status: 'idle',
@@ -67,6 +75,7 @@ const facts: MascotFacts = {
 }
 let current: Mood = 'idle'
 let frame = 0
+let level = 0
 let ticks = 0
 let prevAgents = 0
 let timer: Timer | null = null
@@ -100,6 +109,7 @@ async function pollDraft($: EngineInterface) {
 async function settle($: EngineInterface) {
   const now = await $.clock.now()
   const next = moodAt(facts, now)
+  const nextLevel = powerLevelAt(facts, now, prevAgents)
 
   if (next !== current) {
     current = next
@@ -109,6 +119,10 @@ async function settle($: EngineInterface) {
     ticks += 1
   }
 
+  if (nextLevel !== level) {
+    level = nextLevel
+    await update($, mascotLevel, () => nextLevel)
+  }
 
   const count = frameCount(next, prevAgents)
   const nextFrame = Math.floor(ticks / FRAME_TICKS[next]) % count

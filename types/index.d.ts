@@ -56,6 +56,7 @@ declare module 'claude-code' {
       nowMs: number
       mascotMood: Mood
       mascotFrame: number
+      mascotLevel: number
       git: Git
       contextDetail: ContextDetail
       agents: AgentRow[]
