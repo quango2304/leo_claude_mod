@@ -409,13 +409,52 @@ function drawGather(bw: number, bh: number, frame: number): string {
     .join('')
 }
 
+// Sparks rising through the aura from level 3 up, more of them the higher
+// the level: each climbs from the chin past the top of the head, a few
+// cells a frame, and starts again.
+export const SPARK_LEVEL = 3
+const SPARK_WHITE = '#fffdf5'
+
+function drawSparks(solid: boolean[][], color: string, level: number, frame: number): string {
+  const bh = solid.length
+  const bw = solid[0]!.length
+  const count = Math.min(14, 6 + 2 * (level - SPARK_LEVEL))
+  const span = bh - 3
+  const light = lightenHex(color, 0.5)
+  let out = ''
+
+  for (let i = 0; i < count; i++) {
+    // Up the sides of the aura, alternating left and right, a few columns in.
+    const inset = 1 + ((i * 5) % (PAD + 1))
+    const x = i % 2 === 0 ? inset : bw - 1 - inset
+    const y = bh - 3 - ((frame * 3 + i * 9) % span)
+    const tail: [number, string, number][] = [[0, i % 3 === 0 ? SPARK_WHITE : light, 1], [1, light, 0.7], [2, light, 0.35]]
+
+    for (const [dy, fill, opacity] of tail) {
+      // Over the aura, never over the figure itself.
+      if (solid[y + dy]?.[x] === false) out += `<rect x="${x}" y="${y + dy}" width="1" height="1" fill="${fill}"${opacity < 1 ? ` opacity="${opacity}"` : ''}/>`
+    }
+  }
+
+  return out
+}
+
+// The first frame of charging (a turn starting, or another agent joining and
+// lifting the level): the whole figure flashes white inside a white burst.
+const FLASH = '#fffbea'
+
+function drawFlash(solid: boolean[][]): string {
+  return rectRuns(solid.map(row => row.map(isSolid => (isSolid ? FLASH : null))), 0.9)
+}
+
 // Room around the head for the aura, flames, lightning and marks.
 const PAD = 6
 
 // One frame as an SVG: the pack's sprite for the mood, cropped to the pack's
 // box, moved by the mood's motion, with its aura (or a light rim when it is
 // dark) behind and its marks in front. `agents` is how many subagents run:
-// the working level. Level 1 crackles like level 2.
+// the working level. Level 1 crackles like level 2; from level 3 sparks rise
+// through the aura; charging opens on a white flash.
 export function svgMascot(mood: Mood, index: number, agents = 0, pack: SpritePack = activePack): string {
   const frames = resolveFrames(mood, agents, pack)
   const sprite = spriteAt(mood, frames, index, pack)
@@ -446,8 +485,11 @@ export function svgMascot(mood: Mood, index: number, agents = 0, pack: SpritePac
   }
 
   const powered = mood === 'working' || mood === 'charging'
+  const flashing = mood === 'charging' && step === 0
   let behind = ''
-  if (powered) {
+  if (flashing) {
+    behind = drawAura(solid, '#ffffff', index, 1)
+  } else if (powered) {
     behind = drawAura(solid, lookOf(target).aura, index, mood === 'charging' && step < 2 ? 0 : 1)
   } else if (mood === 'typing' || mood === 'compacting') {
     behind = drawAura(solid, '#ffffff', index, 0)
@@ -456,7 +498,10 @@ export function svgMascot(mood: Mood, index: number, agents = 0, pack: SpritePac
     behind = drawRim(solid)
   }
 
-  let front = ''
+  let front = flashing ? drawFlash(solid) : ''
+  if (powered && !flashing && level >= SPARK_LEVEL && !(mood === 'charging' && step < 2)) {
+    front += drawSparks(solid, lookOf(target).aura, level, index)
+  }
   if (powered && !(mood === 'charging' && step < 2)) front += drawLightning(bw, bh, index)
   if (mood === 'typing') front += drawSweat(bw, bh, index)
   if (mood === 'thinking') front += drawThought(bw, index)
