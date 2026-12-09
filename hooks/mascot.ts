@@ -23,8 +23,8 @@ export type SpritePack = {
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+,-/:;<=>?@[]^_{|}~'
 const CHAR_INDEX = new Map<string, number>([...ALPHABET].map((ch, i) => [ch, i]))
 
-export const MASCOT_WIDTH = 56
-export const MASCOT_HEIGHT = 56
+export const MASCOT_WIDTH = 72
+export const MASCOT_HEIGHT = 72
 
 // Timer ticks (200 ms, features/mascot.ts) each animation frame stays.
 export const FRAME_TICKS: Record<Mood, number> = {

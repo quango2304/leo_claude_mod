@@ -33,9 +33,9 @@ const promptOpen = atom({ plugin: 'leo-mods', key: 'promptOpen' } as const, [] a
 
 // The Client over the mascot that catches a click on it. Its height counts in
 // rows of text, and "100%" of its box came out one row on the desktop, a strip
-// along its top: five rows cover the 56px mascot; what hangs below is clipped.
+// along its top: six rows cover the 72px mascot; what hangs below is clipped.
 const DOG_HIT = 'dog-hit'
-const DOG_HIT_ROWS = 5
+const DOG_HIT_ROWS = 6
 
 // What the line shows: the summary (git branch, cost, agents) and
 // the meters (cache, context, 5h, week).
