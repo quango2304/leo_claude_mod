@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { type ApiMessage, deferredToolNames, previewOf, promptOutlineOf, reminderLabel, segmentsOf } from '../hooks/prompt'
+import { type ApiMessage, deferredToolNames, previewOf, promptOutlineOf, reminderLabel, segmentsOf, wordsLabel } from '../hooks/prompt'
 import type { PromptNode } from '../types'
 import { fakeEngine, type FakePrompt } from './engine'
 
@@ -17,7 +17,7 @@ const MESSAGES: ApiMessage[] = [
       { type: 'text', text: reminder('# Environment\nYou have been invoked in the following environment:\n - Platform: darwin') },
       { type: 'text', text: reminder(DEFERRED) },
       { type: 'text', text: reminder('The following skills are available for use with the Skill tool:\n\n- simplify: Review the changed code') },
-      { type: 'text', text: reminder('Contents of /repo/CLAUDE.md (project instructions):\n\n# repo') },
+      { type: 'text', text: reminder('Codebase and user instructions are shown below.\n\nContents of /repo/CLAUDE.md (project instructions):\n\n# repo') },
       { type: 'text', text: 'Read the README' },
     ],
   },
@@ -54,11 +54,19 @@ test('a text splits into its own words and the reminders in it', () => {
   expect(segmentsOf('')).toEqual([{ reminder: false, text: '' }])
 })
 
-test('a reminder goes by its first line', () => {
+// The reminders this build sends go by a few words; any other by its first
+// line, cut at its first stop or a word.
+test('a reminder goes by a short name', () => {
   expect(reminderLabel('# Environment\nYou have been invoked')).toBe('Environment')
-  expect(reminderLabel('<total_tokens>900 tokens left</total_tokens>')).toBe('900 tokens left')
+  expect(reminderLabel('You are powered by the model named Opus 5.5. The exact model ID is claude-opus-5-5.')).toBe('Model: Opus 5.5')
+  expect(reminderLabel(DEFERRED)).toBe('Deferred tools')
+  expect(reminderLabel("As you answer the user's questions, you can use the following context:\n# userEmail\nx\n# gitStatus\ny")).toBe('Context: userEmail, gitStatus')
+  expect(reminderLabel("Today's date is 2026-12-09.")).toBe('Date: 2026-12-09')
+  expect(reminderLabel('<total_tokens>900 tokens left</total_tokens>')).toBe('Token budget')
   expect(reminderLabel('\n\n')).toBe('Reminder')
-  expect(reminderLabel('x'.repeat(100))).toBe(`${'x'.repeat(80)}…`)
+  expect(reminderLabel('A new kind of reminder: with details after it.')).toBe('A new kind of reminder')
+  expect(reminderLabel('word '.repeat(30))).toBe(`${'word '.repeat(9).trimEnd()}…`)
+  expect(wordsLabel('You', '\nRead the README. Then stop.')).toBe('You: Read the README')
 })
 
 test('a part opens to its first lines and says how many follow', () => {
@@ -80,7 +88,7 @@ test('tools found through ToolSearch come from the reminders', () => {
 test('the outline follows the request: system prompt, tools, messages', () => {
   const outline = promptOutlineOf({
     sections: SECTIONS,
-    tools: [{ name: 'Bash', mcp: false }, { name: 'Read', mcp: false }, { name: 'CronCreate', mcp: false }, { name: 'WebSearch', mcp: false }, { name: 'mcp__linear__create', mcp: true }],
+    tools: [{ name: 'Bash', mcp: false }, { name: 'Read', mcp: false }, { name: 'CronCreate', mcp: false }, { name: 'McpTaskCheck', mcp: false }, { name: 'WebSearch', mcp: false }, { name: 'mcp__linear__create', mcp: true }],
     mcpTools: [{ name: 'mcp__linear__create', isLoaded: false }, { name: 'mcp__linear__list', isLoaded: true }],
     categories: [
       { id: 'system_prompt', name: 'System prompt', tokens: 3900 },
@@ -94,7 +102,7 @@ test('the outline follows the request: system prompt, tools, messages', () => {
   // A group's tokens are its parts'; the tools go by the engine's categories.
   expect(outline.map(n => [n.label, n.note])).toEqual([
     ['System prompt', '3 sections'],
-    ['Tools', '6 tools'],
+    ['Tools', '7 tools'],
     ['Messages', '6 messages'],
   ])
   expect(outline[0]!.tokens).toBe(outline[0]!.children!.reduce((sum, n) => sum + n.tokens!, 0))
@@ -103,32 +111,27 @@ test('the outline follows the request: system prompt, tools, messages', () => {
 
   // Every section the engine composed, by its id, in order.
   expect(outline[0]!.children!.map(n => [n.label, n.note])).toEqual([
-    ['intro', 'cached for everyone'],
-    ['doing_tasks', 'cached for everyone'],
+    ['intro', 'shared cache'],
+    ['doing_tasks', 'shared cache'],
     ['memory', undefined],
   ])
   expect(find(outline, 'system:doing_tasks')).toMatchObject({ preview: ['# Doing tasks', 'one', 'two', 'three'], more: 2 })
 
   expect(outline[1]!.children!.map(n => [n.label, n.note])).toEqual([
-    ['Built-in, sent in full', '2 tools'],
-    ['Built-in, by name only (ToolSearch)', '2 tools'],
-    ['MCP', '1 in full · 1 by name only · see MCP servers'],
+    ['Built-in', '2 tools'],
+    ['Deferred', '3 tools · name only'],
+    ['MCP', '1 loaded · 1 deferred'],
   ])
   expect(find(outline, 'tools:deferred')!.children!.map(n => [n.label, n.note])).toEqual([
     ['CronCreate', undefined],
+    ['McpTaskCheck', undefined],
     ['WebSearch', 'loaded'],
   ])
 
   // The first message: each reminder by its first line, then the person's words.
   const first = find(outline, 'msg:first')!
-  expect(first.note).toBe('user · 5 parts')
-  expect(first.children!.map(n => n.label)).toEqual([
-    'Environment',
-    'The following deferred tools are now available via ToolSearch. Their schemas are…',
-    'The following skills are available for use with the Skill tool:',
-    'Contents of /repo/CLAUDE.md (project instructions):',
-    'Your message',
-  ])
+  expect(first.note).toBe('you · 5 parts')
+  expect(first.children!.map(n => n.label)).toEqual(['Environment', 'Deferred tools', 'Skills', 'CLAUDE.md', 'You: Read the README'])
 
   // What came between, counted by kind; the latest message, part by part.
   const conversation = find(outline, 'msg:conversation')!
@@ -142,8 +145,8 @@ test('the outline follows the request: system prompt, tools, messages', () => {
     ['Read', '×1'],
     ['ToolSearch', '×1'],
   ])
-  expect(find(outline, 'conv:reminder')!.children!.map(n => n.label)).toEqual(['900 tokens left'])
-  expect(find(outline, 'msg:latest')!.children!.map(n => n.label)).toEqual(['Thinking', "Claude's reply"])
+  expect(find(outline, 'conv:reminder')!.children!.map(n => n.label)).toEqual(['Token budget'])
+  expect(find(outline, 'msg:latest')!.children!.map(n => n.label)).toEqual(['Thinking', 'Claude: It reads "# repo"'])
 })
 
 test('a conversation of one message has no middle or latest part', () => {

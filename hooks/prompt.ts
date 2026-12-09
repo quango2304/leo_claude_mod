@@ -40,7 +40,7 @@ export type PromptSource = {
 
 const PREVIEW_LINES = 4
 const PREVIEW_CHARS = 200
-const LABEL_CHARS = 80
+const LABEL_CHARS = 48
 const REMINDER = /<system-reminder>\s*([\s\S]*?)\s*<\/system-reminder>/g
 
 export function estimateTokens(text: string) {
@@ -57,17 +57,71 @@ export function previewOf(text: string): { preview: string[]; more: number } {
   }
 }
 
-// A reminder goes by its first line: "Environment" for "# Environment",
-// "Available agent types for the Agent tool:" as it is.
-export function reminderLabel(body: string) {
-  const first = body.split('\n').map(line => line.replace(/<[^>]+>/g, ' ').replace(/^#+\s*/, '').trim()).find(line => line !== '') ?? ''
-  const label = first.replace(/\s+/g, ' ')
+// What a reminder is, in a few words, for the ones this build sends; any
+// other goes by its first line, cut at its first stop. Its text, the first
+// line included, is what it opens to either way.
+const REMINDER_NAMES: [RegExp, string | ((body: string) => string)][] = [
+  [/^#?\s*Environment\b|^You have been invoked in the following environment/, 'Environment'],
+  [/^You are powered by the model named (.+?)\.(?:\s|$)/, body => `Model: ${/named (.+?)\.(?:\s|$)/.exec(body)![1]}`],
+  [/deferred tools are now available/, 'Deferred tools'],
+  [/tools just became available/, 'Tools now loaded'],
+  [/no longer available/, 'Tools removed'],
+  [/^Available agent types/, 'Agent types'],
+  [/^#?\s*MCP Server Instructions/, 'MCP server instructions'],
+  [/skills are available/, 'Skills'],
+  [/^Codebase and user instructions/, 'CLAUDE.md'],
+  [/^As you answer the user's questions, you can use the following context/, body => {
+    const names = [...body.matchAll(/^# (\w+)$/gm)].map(m => m[1])
 
-  if (label === '') {
-    return 'Reminder'
+    return names.length === 0 ? 'Context' : `Context: ${names.join(', ')}`
+  }],
+  [/^Today's date is (.+?)\.?$/m, body => `Date: ${/^Today's date is (.+?)\.?$/m.exec(body)![1]}`],
+  [/^<total_tokens>/, 'Token budget'],
+  [/^Attribution for git commits/, 'Commit attribution'],
+  [/^While auto mode is active/, 'Auto mode'],
+  [/plan mode/i, 'Plan mode'],
+  [/^This session is being continued from a previous conversation/, 'Summary of earlier conversation'],
+]
+
+function firstLine(text: string) {
+  return text.split('\n').map(line => line.replace(/<[^>]+>/g, ' ').replace(/^#+\s*/, '').trim()).find(line => line !== '')?.replace(/\s+/g, ' ') ?? ''
+}
+
+// A line cut at its first stop (". ", ": ", a closing ":"), else at a word
+// before LABEL_CHARS.
+function shortLine(line: string) {
+  const stop = /^(.{8,}?)(?:[.:](?:\s|$)|\s[—–-]\s)/.exec(line)
+  const head = stop?.[1] ?? line
+
+  if (head.length <= LABEL_CHARS) {
+    return head
   }
 
-  return label.length > LABEL_CHARS ? `${label.slice(0, LABEL_CHARS)}…` : label
+  const cut = head.slice(0, LABEL_CHARS)
+
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), LABEL_CHARS / 2)).trimEnd()}…`
+}
+
+export function reminderLabel(body: string) {
+  const text = body.trim()
+
+  for (const [pattern, name] of REMINDER_NAMES) {
+    if (pattern.test(text)) {
+      return typeof name === 'string' ? name : name(text)
+    }
+  }
+
+  const line = firstLine(text)
+
+  return line === '' ? 'Reminder' : shortLine(line)
+}
+
+// "You: Read the README": a message's own words go by who wrote them and its
+// first line.
+export function wordsLabel(who: string, text: string) {
+  const line = firstLine(text)
+
+  return line === '' ? who : `${who}: ${shortLine(line)}`
 }
 
 type Segment = { reminder: boolean; text: string }
@@ -169,8 +223,8 @@ export function messageParts(message: ApiMessage, index: number, toolNames: Read
       const tool = block.type === 'tool_result' ? (toolNames.get(block.tool_use_id ?? '') ?? 'tool') : null
 
       segmentsOf(block.type === 'text' ? (block.text ?? '') : blockText(block.content)).forEach((segment, s) => {
-        const own = tool !== null ? `Result of ${tool}` : message.role === 'user' ? 'Your message' : "Claude's reply"
-        const label = segment.reminder ? reminderLabel(segment.text) : own
+        const own = tool !== null ? `Result: ${tool}` : message.role === 'user' ? 'You' : 'Claude'
+        const label = segment.reminder ? reminderLabel(segment.text) : tool !== null ? own : wordsLabel(own, segment.text)
         const kind: Kind = segment.reminder ? 'reminder' : tool !== null ? 'result' : message.role === 'user' ? 'prompt' : 'reply'
 
         parts.push({ key: `${key}:${s}`, label, tokens: estimateTokens(segment.text), ...previewOf(segment.text), kind, group: segment.reminder ? label : own })
@@ -179,7 +233,7 @@ export function messageParts(message: ApiMessage, index: number, toolNames: Read
       const input = JSON.stringify(block.input ?? {})
       const name = block.name ?? 'tool'
 
-      parts.push({ key, label: `Tool call: ${name}`, tokens: estimateTokens(input), ...previewOf(input), kind: 'call', group: name })
+      parts.push({ key, label: `Call: ${name}`, tokens: estimateTokens(input), ...previewOf(input), kind: 'call', group: name })
     } else if (block.type === 'thinking' || block.type === 'redacted_thinking') {
       parts.push({ key, label: 'Thinking', tokens: estimateTokens(block.thinking ?? ''), kind: 'thinking', group: 'Thinking' })
     } else {
@@ -266,7 +320,7 @@ export function promptOutlineOf(source: PromptSource): PromptNode[] {
       key: `system:${s.id}`,
       label: s.id,
       tokens: estimateTokens(s.text),
-      ...(s.scope === 'shared' ? { note: 'cached for everyone' } : {}),
+      ...(s.scope === 'shared' ? { note: 'shared cache' } : {}),
       ...previewOf(s.text),
     })),
   }
@@ -278,13 +332,13 @@ export function promptOutlineOf(source: PromptSource): PromptNode[] {
   const mcpLoaded = mcpTools.filter(t => t.isLoaded).length
   const leaf = (prefix: string) => (name: string) => ({ key: `${prefix}:${name}`, label: name, tokens: null, ...(loaded.has(name) ? { note: 'loaded' } : {}) })
   const toolGroups: PromptNode[] = [
-    { key: 'tools:full', label: onDemand.length === 0 ? 'Built-in' : 'Built-in, sent in full', tokens: category(categories, 'system_tools'), note: plural(inFull.length, 'tool'), children: inFull.map(leaf('tools:full')) },
+    { key: 'tools:full', label: 'Built-in', tokens: category(categories, 'system_tools'), note: plural(inFull.length, 'tool'), children: inFull.map(leaf('tools:full')) },
     ...(onDemand.length === 0
       ? []
-      : [{ key: 'tools:deferred', label: 'Built-in, by name only (ToolSearch)', tokens: null, note: plural(onDemand.length, 'tool'), children: onDemand.map(leaf('tools:deferred')) }]),
+      : [{ key: 'tools:deferred', label: 'Deferred', tokens: null, note: `${plural(onDemand.length, 'tool')} · name only`, children: onDemand.map(leaf('tools:deferred')) }]),
     ...(mcpTools.length === 0
       ? []
-      : [{ key: 'tools:mcp', label: 'MCP', tokens: category(categories, 'mcp_tools'), note: `${mcpLoaded} in full · ${mcpTools.length - mcpLoaded} by name only · see MCP servers` }]),
+      : [{ key: 'tools:mcp', label: 'MCP', tokens: category(categories, 'mcp_tools'), note: `${mcpLoaded} loaded · ${mcpTools.length - mcpLoaded} deferred` }]),
   ]
   const toolsNode: PromptNode = {
     key: 'tools',
@@ -309,7 +363,7 @@ export function promptOutlineOf(source: PromptSource): PromptNode[] {
     key: `msg:${i === 0 ? 'first' : 'latest'}`,
     label,
     tokens: sumTokens(parts[i]!),
-    note: `${messages[i]!.role === 'user' ? 'user' : 'assistant'} · ${plural(parts[i]!.length, 'part')}`,
+    note: `${messages[i]!.role === 'user' ? 'you' : 'Claude'} · ${plural(parts[i]!.length, 'part')}`,
     children: parts[i]!.map(strip),
   })
   const last = messages.length - 1

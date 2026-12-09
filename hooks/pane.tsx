@@ -27,7 +27,6 @@ export type PaneData = {
 // Drawn at this width, the pane scales the bar down to its column.
 const STACK_PX = 640
 const TERMINAL_CELLS = 40
-const PREVIEW_INDENT = 3
 
 // The share bars' colors: the Prompt parts' as the context bar colors the
 // same tokens, the MCP servers' as its MCP tools.
@@ -66,9 +65,9 @@ export function detailsPane(el: Elements[RenderSurface], data: PaneData): Render
   )
   // A row: what it is at the left, cut where room runs out; its figures at
   // the right, kept whole.
-  const row = (key: string, left: RenderNode[], right: RenderNode[]) => (
+  const row = (key: string, left: RenderNode[], right: RenderNode[], leftGap = 1) => (
     <Box key={key} justifyContent="space-between" alignItems="center" gap={2}>
-      <Box flexShrink={1} minWidth={0} alignItems="center" gap={1}>
+      <Box flexShrink={1} minWidth={0} alignItems="center" gap={leftGap}>
         {left as never}
       </Box>
       <Box flexShrink={0} alignItems="center" gap={1}>
@@ -76,9 +75,8 @@ export function detailsPane(el: Elements[RenderSurface], data: PaneData): Render
       </Box>
     </Box>
   )
-  const tokens = (n: number, estimate = false) => (
-    <Text key="tokens" tabular>
-      {estimate ? '~' : ''}
+  const tokens = (n: number, size?: 'footnote') => (
+    <Text key="tokens" size={size} tabular>
       {tokensLabel(n)}
     </Text>
   )
@@ -90,7 +88,17 @@ export function detailsPane(el: Elements[RenderSurface], data: PaneData): Render
     ]
   const share = (fraction: number, color: string, key = 'share') =>
     Svg === null || !(fraction > 0) ? [] : [<Svg key={key} source={svgShare(fraction, color)} alt="" width={SHARE_WIDTH} height={SHARE_HEIGHT} />]
-  const chevron = (isOpen: boolean) => <Text dimColor>{isOpen ? '▾ ' : '▸ '}</Text>
+  // The open/closed arrow in a slot of its own, so the names after it line up;
+  // empty for a row that opens to nothing.
+  const arrow = (key: string | null, isOpen: boolean, press: () => unknown) => (
+    <Box key="slot" width={2} flexShrink={0}>
+      {key !== null && (
+        <Button key={key} label={isOpen ? '▾' : '▸'} plain dimColor onPress={press}>
+          {isOpen ? '▾' : '▸'}
+        </Button>
+      )}
+    </Box>
+  )
 
   // The context: the bar split by category, then each category with its
   // tokens and share of the window, the buffer and free space dimmed.
@@ -137,41 +145,50 @@ export function detailsPane(el: Elements[RenderSurface], data: PaneData): Render
     ]
   }
 
-  // A part of the request: a click opens it to its first lines and the parts
-  // it holds. A part with neither is a plain row.
+  // A part of the request: a click on it or its arrow opens it to its first
+  // lines and the parts it holds; a part with neither is a plain row. The
+  // arrow sits in a slot of its own, so every name at one depth starts in
+  // line; the top parts read semibold, those inside them smaller. Its tokens
+  // are estimates, as the section's title says once.
   const promptPart = (node: PromptNode, depth: number, largest: number): RenderNode => {
     const isOpenable = (node.children?.length ?? 0) > 0 || (node.preview?.length ?? 0) > 0
     const isOpen = isOpenable && data.promptOpen.includes(node.key)
-    const label = isOpenable ? (
-      <Button key={`prompt:${node.key}`} label={node.label} plain onPress={() => data.togglePrompt(node.key)}>
-        {chevron(isOpen)}
-        {node.label}
-      </Button>
-    ) : (
-      <Text key="label" wrap="truncate">
-        {'  '}
+    const size = depth === 0 ? undefined : 'footnote'
+    const press = () => data.togglePrompt(node.key)
+    const slot = arrow(isOpenable ? `prompt:${node.key}:arrow` : null, isOpen, press)
+    const name = (
+      <Text size={size} weight={depth === 0 ? 'semibold' : undefined} wrap="truncate">
         {node.label}
       </Text>
+    )
+    const label = isOpenable ? (
+      <Button key={`prompt:${node.key}`} label={node.label} plain onPress={press}>
+        {name}
+      </Button>
+    ) : (
+      <Box key="label" flexShrink={1} minWidth={0}>
+        {name}
+      </Box>
     )
     const figures = [
       ...note(node.note),
       ...(depth === 0 && node.tokens !== null ? share(node.tokens / largest, PART_COLORS[node.key] ?? MCP_COLOR) : []),
-      ...(node.tokens === null ? [] : [tokens(node.tokens, true)]),
+      ...(node.tokens === null ? [] : [tokens(node.tokens, size)]),
     ]
     const childLargest = Math.max(1, ...(node.children ?? []).map(c => c.tokens ?? 0))
 
     return (
       <Box key={node.key} flexDirection="column" paddingLeft={depth === 0 ? 0 : 2}>
-        {row(`row:${node.key}`, [label], figures)}
+        {row(`row:${node.key}`, [slot, label], figures, 0)}
         {isOpen && (node.preview?.length ?? 0) > 0 && (
-          <Box flexDirection="column" paddingLeft={PREVIEW_INDENT}>
+          <Box flexDirection="column" paddingLeft={4} marginBottom={(node.children?.length ?? 0) === 0 ? 'xs' : 0}>
             {node.preview!.map((line, i) => (
-              <Text key={`line:${i}`} size="footnote" mono dimColor wrap="truncate">
+              <Text key={`line:${i}`} size="caption" mono dimColor wrap="truncate">
                 {line}
               </Text>
             ))}
             {(node.more ?? 0) > 0 && (
-              <Text size="footnote" italic dimColor>
+              <Text size="caption" italic dimColor>
                 +{node.more} more lines
               </Text>
             )}
@@ -215,8 +232,8 @@ export function detailsPane(el: Elements[RenderSurface], data: PaneData): Render
         {row(
           `mcp:${m.key}:row`,
           [
+            arrow(`mcp:${m.key}:arrow`, isOpen, () => data.toggleMcp(m.key)),
             <Button key={`mcp:${m.key}`} label={m.name} plain onPress={() => data.toggleMcp(m.key)}>
-              {chevron(isOpen)}
               {m.name}
               {m.connector && (
                 <Text size="caption" color="suggestion">
@@ -231,9 +248,10 @@ export function detailsPane(el: Elements[RenderSurface], data: PaneData): Render
             ...share(m.tokens / largest, MCP_COLOR),
             tokens(m.tokens),
           ],
+          0,
         )}
         {isOpen && (
-          <Box flexDirection="row" flexWrap="wrap" columnGap={2} paddingLeft={PREVIEW_INDENT}>
+          <Box flexDirection="row" flexWrap="wrap" columnGap={2} paddingLeft={2} marginBottom="xs">
             {m.toolNames.map(name => (
               <Text key={name} size="footnote" mono dimColor>
                 {name}
@@ -259,7 +277,7 @@ export function detailsPane(el: Elements[RenderSurface], data: PaneData): Render
       {section('Context', contextAside, detail === null ? [<Text dimColor>No response yet.</Text>] : contextBody(detail))}
       {section(
         'Prompt',
-        outline === null ? null : `~${tokensLabel(promptTotal)}`,
+        outline === null ? null : `≈ ${tokensLabel(promptTotal)} tokens, estimated`,
         outline === null ? [<Text dimColor>Known after the first response.</Text>] : outline.map(node => promptPart(node, 0, promptLargest)),
       )}
       {section(
