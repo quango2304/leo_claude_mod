@@ -216,8 +216,8 @@ test('the pane works out its list as it opens', async ($, on) => {
   await ui.unmount()
 })
 
-// On the desktop a click on the dog opens the pane, and another closes it.
-test('clicking the dog opens the pane, again closes it', async ($, on) => {
+// On the desktop a click on the mascot opens the pane, and another closes it.
+test('clicking the mascot opens the pane, again closes it', async ($, on) => {
   const { opened, closed } = fakeEngine(on, { branch: 'main', worktree: false })
   await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
   const line = await $.ui.mount({

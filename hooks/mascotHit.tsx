@@ -1,10 +1,10 @@
 import type { ClientModule } from 'claude-code'
 
-// A see-through region laid over the dog on the desktop line: the dog is an
+// A see-through region laid over the mascot on the desktop line: the mascot is an
 // SVG, which takes no presses, so this catches the click and tells the hooks
 // module (register.tsx's ui.message hook), which opens or closes the details
 // pane.
-const DogHit: ClientModule<null, null> = (_props, surface) => {
+const MascotHit: ClientModule<null, null> = (_props, surface) => {
   const { Box } = surface.elements
 
   surface.onPointer(e => {
@@ -16,4 +16,4 @@ const DogHit: ClientModule<null, null> = (_props, surface) => {
   return <Box width="100%" height={surface.rows || 1} />
 }
 
-export default DogHit
+export default MascotHit

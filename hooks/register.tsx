@@ -35,8 +35,8 @@ const promptOpen = atom({ plugin: 'leo-mods', key: 'promptOpen' } as const, [] a
 // The Client over the mascot that catches a click on it. Its height counts in
 // rows of text, and "100%" of its box came out one row on the desktop, a strip
 // along its top: five rows cover the 65px mascot; what hangs below is clipped.
-const DOG_HIT = 'dog-hit'
-const DOG_HIT_ROWS = 5
+const MASCOT_HIT = 'mascot-hit'
+const MASCOT_HIT_ROWS = 5
 
 // What the line shows: the summary (git branch, cost, agents) and
 // the meters (cache, context, 5h, week).
@@ -98,10 +98,10 @@ export const register: Register = on => {
   })
 
   // The desktop app asks for footer labels but doesn't draw them, so there
-  // the line goes above the prompt (see meters.ts): the dog, then the branch
+  // the line goes above the prompt (see meters.ts): the mascot, then the branch
   // over the cost and agents, at the left, the meters at the right. Only the
   // summary gives way where the column is narrow, as beside an open pane: its
-  // Text ends in "…"; the dog and the meters are SVGs, which a squeeze would
+  // Text ends in "…"; the mascot and the meters are SVGs, which a squeeze would
   // scale down.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'desktop' || e.props.hasSurvey) {
@@ -121,12 +121,12 @@ export const register: Register = on => {
     return (
       <Box justifyContent="space-between" alignItems="center" gap={3}>
         <Box alignItems="center" gap={2} flexShrink={1} minWidth={0}>
-          {/* Clicking the dog opens the details pane: a see-through Client
-              (dogHit.tsx) over her catches the click, as an Svg takes none. */}
+          {/* Clicking the mascot opens the details pane: a see-through Client
+              (mascotHit.tsx) over it catches the click, as an Svg takes none. */}
           <Box position="relative" flexShrink={0}>
             <Svg source={svgMascot(mood, frame, running, undefined, level)} alt={`Mascot, ${moodLabel(mood, running, undefined, level)}`} width={MASCOT_WIDTH} height={MASCOT_HEIGHT} />
             <Box position="absolute" top={0} left={0} width="100%" height="100%">
-              <Client key={DOG_HIT} module="./dogHit.tsx" width="100%" height={DOG_HIT_ROWS} />
+              <Client key={MASCOT_HIT} module="./mascotHit.tsx" width="100%" height={MASCOT_HIT_ROWS} />
             </Box>
           </Box>
           <Box key="summary" flexDirection="column" flexShrink={1} minWidth={0}>
@@ -162,11 +162,11 @@ export const register: Register = on => {
     )
   })
 
-  // A click on the dog opens the details pane, and closes it when it's open.
+  // A click on the mascot opens the details pane, and closes it when it's open.
   on('ui.message', async ($, e, next) => {
     const data = e.data as { open?: string } | null
 
-    if (e.element === DOG_HIT && data?.open === 'details') {
+    if (e.element === MASCOT_HIT && data?.open === 'details') {
       if (await isDetailsOpen($)) {
         await $.ui.close({ id: DETAILS_PANE })
       } else {

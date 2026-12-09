@@ -7,7 +7,7 @@ import { type ApiMessage, estimateTokens, promptOutlineOf, type PromptSource, pr
 
 // The details pane: what the line doesn't show (the context by category, the
 // request the model gets part by part, the agents, the MCP servers). It opens
-// from a click on the dog on the desktop, or /session-details anywhere;
+// from a click on the mascot on the desktop, or /session-details anywhere;
 // register.tsx and pane.tsx draw it from the atoms, with the words from
 // hooks/details.ts and hooks/prompt.ts.
 export const DETAILS_PANE = 'session-details'
