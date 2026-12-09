@@ -193,47 +193,39 @@ function pickAura(w: number, h: number, rgba: Uint8Array): string {
   return best
 }
 
+// A sprite as palette characters. The palette keeps the colors used most
+// (with more than the alphabet holds, the rarest are drawn in their nearest
+// kept color), so a few stray shades never crowd out the skin or the eyes.
 function encodeSprite(pngPath: string): SpriteFrame {
   const { w, h, rgba } = decodePng(readFileSync(pngPath))
-  const colors: string[] = []
-  const colorToChar = new Map<string, string>()
-  let px = ''
+  const hexAt = (i: number) => toHex(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!)
+  const isOpaque = (i: number) => rgba[i * 4 + 3]! >= 128
+  const uses = new Map<string, number>()
 
   for (let i = 0; i < w * h; i++) {
-    const off = i * 4
-    if (rgba[off + 3]! < 128) {
-      px += '.'
-      continue
-    }
-    const hex = toHex(rgba[off]!, rgba[off + 1]!, rgba[off + 2]!)
-    let ch = colorToChar.get(hex)
-    if (ch === undefined) {
-      if (colors.length >= ALPHABET.length) {
-        // Quantize to nearest existing color if palette exceeds alphabet size
-        const r = rgba[off]!
-        const g = rgba[off + 1]!
-        const b = rgba[off + 2]!
-        let bestIdx = 0
-        let bestDist = Infinity
-        for (let c = 0; c < colors.length; c++) {
-          const chx = colors[c]!
-          const cr = parseInt(chx.slice(1, 3), 16)
-          const cg = parseInt(chx.slice(3, 5), 16)
-          const cb = parseInt(chx.slice(5, 7), 16)
-          const d = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2
-          if (d < bestDist) {
-            bestDist = d
-            bestIdx = c
-          }
-        }
-        ch = ALPHABET[bestIdx]!
-      } else {
-        ch = ALPHABET[colors.length]!
-        colors.push(hex)
-        colorToChar.set(hex, ch)
-      }
-    }
-    px += ch
+    if (isOpaque(i)) uses.set(hexAt(i), (uses.get(hexAt(i)) ?? 0) + 1)
+  }
+
+  const colors = [...uses].sort((a, b) => b[1] - a[1]).slice(0, ALPHABET.length).map(([hex]) => hex)
+  const rgb = colors.map(hex => [1, 3, 5].map(j => parseInt(hex.slice(j, j + 2), 16)))
+  const charOf = new Map(colors.map((hex, i) => [hex, ALPHABET[i]!]))
+  const nearest = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map(j => parseInt(hex.slice(j, j + 2), 16))
+    let best = 0
+    rgb.forEach(([cr, cg, cb], i) => {
+      const [bR, bG, bB] = rgb[best]!
+      if ((r! - cr!) ** 2 + (g! - cg!) ** 2 + (b! - cb!) ** 2 < (r! - bR!) ** 2 + (g! - bG!) ** 2 + (b! - bB!) ** 2) best = i
+    })
+    return ALPHABET[best]!
+  }
+
+  if (uses.size > colors.length) {
+    console.warn(`${pngPath}: ${uses.size} colors, more than the ${ALPHABET.length} a sprite holds; the rarest are drawn in their nearest kept color`)
+  }
+
+  let px = ''
+  for (let i = 0; i < w * h; i++) {
+    px += isOpaque(i) ? (charOf.get(hexAt(i)) ?? nearest(hexAt(i))) : '.'
   }
 
   return { w, h, colors, px, aura: pickAura(w, h, rgba) }

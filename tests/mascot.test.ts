@@ -82,3 +82,35 @@ test('every state x level renders valid crisp-edged SVG', () => {
     }
   }
 })
+
+// Every state moves, not just a still picture: its loop has several frames
+// and they don't all draw the same.
+test('every state animates', () => {
+  const moods: Mood[] = ['idle', 'typing', 'thinking', 'charging', 'working', 'permission', 'question', 'done', 'error', 'aborted', 'compacting']
+
+  for (const mood of moods) {
+    const count = frameCount(mood, 0)
+    const drawn = new Set(Array.from({ length: count }, (_, f) => svgMascot(mood, f, 0)))
+    expect(count).toBeGreaterThanOrEqual(4)
+    expect(drawn.size).toBeGreaterThan(1)
+  }
+})
+
+// Level 1 crackles with lightning like level 2; lightning is the only light
+// cyan in the picture.
+test('level 1 works like level 2', () => {
+  const pack = getSpritePack()
+  const two = { ...pack, levels: [pack.levels[0]!, pack.levels[0]!] }
+
+  for (const agents of [0, 1]) {
+    expect(svgMascot('working', 0, agents, two)).toContain('#e0f7ff')
+  }
+})
+
+// A dark sprite gets a light rim so it doesn't sink into a dark background.
+test('a dark sprite gets a light rim', () => {
+  const dark = { w: 2, h: 2, colors: ['#0d0b09'], px: '0000', aura: '#ffffff' }
+  const pack = { states: { idle: [dark] }, levels: [] }
+
+  expect(svgMascot('idle', 0, 0, pack)).toContain('#e9e4f5')
+})

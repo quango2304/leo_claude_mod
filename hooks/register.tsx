@@ -31,11 +31,11 @@ const connectorNames = atom({ plugin: 'leo-mods', key: 'connectorNames' } as con
 const promptOutline = atom({ plugin: 'leo-mods', key: 'promptOutline' } as const, null as PromptNode[] | null)
 const promptOpen = atom({ plugin: 'leo-mods', key: 'promptOpen' } as const, [] as string[])
 
-// The Client over the dog that catches a click on her. Its height counts in
-// rows of text, and "100%" of her box came out one row on the desktop, a strip
-// along her top: three rows cover her (39px); what hangs below is clipped.
+// The Client over the mascot that catches a click on it. Its height counts in
+// rows of text, and "100%" of its box came out one row on the desktop, a strip
+// along its top: five rows cover the 56px mascot; what hangs below is clipped.
 const DOG_HIT = 'dog-hit'
-const DOG_HIT_ROWS = 3
+const DOG_HIT_ROWS = 5
 
 // What the line shows: the summary (git branch, cost, agents) and
 // the meters (cache, context, 5h, week).

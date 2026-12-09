@@ -23,21 +23,22 @@ export type SpritePack = {
 const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+,-/:;<=>?@[]^_{|}~'
 const CHAR_INDEX = new Map<string, number>([...ALPHABET].map((ch, i) => [ch, i]))
 
-export const MASCOT_WIDTH = 44
-export const MASCOT_HEIGHT = 44
+export const MASCOT_WIDTH = 56
+export const MASCOT_HEIGHT = 56
 
+// Timer ticks (200 ms, features/mascot.ts) each animation frame stays.
 export const FRAME_TICKS: Record<Mood, number> = {
-  idle: 4,
+  idle: 2,
   typing: 1,
-  thinking: 3,
+  thinking: 2,
   charging: 1,
-  working: 2,
+  working: 1,
   permission: 3,
   question: 3,
-  done: 2,
-  error: 3,
+  done: 1,
+  error: 2,
   aborted: 2,
-  compacting: 4,
+  compacting: 2,
 }
 
 const MOOD_TEXT: Record<Mood, string> = {
@@ -64,13 +65,26 @@ export function getSpritePack(): SpritePack {
   return activePack
 }
 
+// A pack is usable when every frame decodes: sizes, a pixel string of the
+// right length, and a palette.
+const isFrame = (f: unknown): boolean => {
+  if (typeof f !== 'object' || f === null) return false
+  const s = f as Record<string, unknown>
+  return (
+    typeof s.w === 'number' && typeof s.h === 'number' && s.w > 0 && s.h > 0 &&
+    typeof s.px === 'string' && s.px.length === s.w * s.h &&
+    Array.isArray(s.colors) && s.colors.every(c => typeof c === 'string')
+  )
+}
+
 export function isValidSpritePack(value: unknown): value is SpritePack {
   if (typeof value !== 'object' || value === null) return false
   const v = value as Record<string, unknown>
   if (typeof v.states !== 'object' || v.states === null || !Array.isArray(v.levels)) return false
   const states = v.states as Record<string, unknown>
   if (!Array.isArray(states.idle) || states.idle.length === 0) return false
-  return true
+  const lists = [...Object.values(states), ...v.levels]
+  return lists.every(list => Array.isArray(list) && list.length > 0 && list.every(isFrame))
 }
 
 export function levelOf(agents: number, pack: SpritePack = activePack): number {
@@ -84,27 +98,25 @@ export function moodLabel(mood: Mood, agents = 0, pack: SpritePack = activePack)
     : MOOD_TEXT[mood]
 }
 
+// The sprites a mood shows, falling back to the nearest state the pack has.
 function resolveFrames(mood: Mood, agents: number, pack: SpritePack): SpriteFrame[] {
   const s = pack.states
   const idle = s.idle ?? DEFAULT_SPRITE_PACK.states.idle!
-  const idleBlink = s['idle-blink'] ?? idle
   const typing = s.typing ?? idle
   const question = s.question ?? idle
   const error = s.error ?? idle
 
   switch (mood) {
     case 'idle':
-      return idle.length > 1 ? idle : [idle[0]!, idle[0]!, idle[0]!, idleBlink[0]!]
+      return idle
     case 'typing':
       return typing
     case 'thinking':
       return s.thinking ?? idle
     case 'charging':
       return s.charging ?? typing
-    case 'working': {
-      const lvl = levelOf(agents, pack)
-      return pack.levels[lvl - 1] ?? idle
-    }
+    case 'working':
+      return pack.levels[levelOf(agents, pack) - 1] ?? idle
     case 'permission':
       return s.permission ?? question
     case 'question':
@@ -116,28 +128,115 @@ function resolveFrames(mood: Mood, agents: number, pack: SpritePack): SpriteFram
     case 'aborted':
       return s.aborted ?? error
     case 'compacting':
-      return s.compacting ?? idleBlink
+      return s.compacting ?? s['idle-blink'] ?? idle
   }
+}
+
+// Each mood's animation: how many frames its loop has, and how the sprite
+// moves in each (dx, dy in sprite pixels). A pack's own extra frames
+// (`<state>-b.png`) alternate every two of these.
+type Motion = { frames: number; dx?: number[]; dy?: number[] }
+const MOTION: Record<Mood, Motion> = {
+  idle: { frames: 10, dy: [0, 0, 0, 0, 0, 1, 1, 1, 1, 1] },
+  typing: { frames: 4, dx: [0, 1, 0, -1], dy: [0, 0, 1, 0] },
+  thinking: { frames: 6, dx: [0, 0, 1, 1, 1, 0] },
+  charging: { frames: 6, dx: [-1, 1, -1, 1, -1, 1], dy: [0, -1, 0, -1, 0, -1] },
+  working: { frames: 6, dy: [0, -1, -1, 0, 0, 0] },
+  permission: { frames: 4, dx: [0, 0, 1, 1] },
+  question: { frames: 4, dx: [0, 0, 1, 1] },
+  done: { frames: 6, dy: [0, -2, -3, -2, 0, 0] },
+  error: { frames: 6, dx: [-1, 1, -1, 1, 0, 0] },
+  aborted: { frames: 4, dy: [-2, -1, 0, 0] },
+  compacting: { frames: 6, dy: [0, -1, -1, -1, 0, 0] },
 }
 
 export function frameCount(mood: Mood, agents = 0, pack: SpritePack = activePack): number {
-  if (mood === 'working' || mood === 'charging' || mood === 'done' || mood === 'typing') {
-    return Math.max(2, resolveFrames(mood, agents, pack).length)
-  }
-  return Math.max(1, resolveFrames(mood, agents, pack).length)
+  return Math.max(MOTION[mood].frames, resolveFrames(mood, agents, pack).length * 2)
 }
+
+function spriteAt(mood: Mood, frames: SpriteFrame[], index: number, pack: SpritePack): SpriteFrame {
+  const count = frameCount(mood, 0, pack)
+
+  // Resting blinks on the loop's last frame.
+  if (mood === 'idle' && index % count === count - 1 && pack.states['idle-blink'] !== undefined) {
+    return pack.states['idle-blink'][0]!
+  }
+
+  return frames[Math.floor(Math.abs(index) / 2) % frames.length]!
+}
+
+const hexRgb = (hex: string): [number, number, number] => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
+const luminance = ([r, g, b]: [number, number, number]) => 0.299 * r + 0.587 * g + 0.114 * b
 
 function lightenHex(hex: string, amount = 0.55): string {
-  const r = parseInt(hex.slice(1, 3), 16)
-  const g = parseInt(hex.slice(3, 5), 16)
-  const b = parseInt(hex.slice(5, 7), 16)
-  const lr = Math.min(255, Math.round(r + (255 - r) * amount))
-  const lg = Math.min(255, Math.round(g + (255 - g) * amount))
-  const lb = Math.min(255, Math.round(b + (255 - b) * amount))
-  return `#${((1 << 24) + (lr << 16) + (lg << 8) + lb).toString(16).slice(1)}`
+  const [r, g, b] = hexRgb(hex)
+  const lift = (v: number) => Math.min(255, Math.round(v + (255 - v) * amount))
+  return `#${((1 << 24) + (lift(r) << 16) + (lift(g) << 8) + lift(b)).toString(16).slice(1)}`
 }
 
-function rectRuns(rows: (string | null)[][], ox = 0, oy = 0, opacity?: number): string {
+// What a sprite works out to once: its aura color (the hair's strongest
+// color, from the top of the head) and whether it is dark overall.
+type Look = { aura: string; isDark: boolean }
+const looks = new WeakMap<SpriteFrame, Look>()
+
+function lookOf(sprite: SpriteFrame): Look {
+  const known = looks.get(sprite)
+  if (known !== undefined) return known
+
+  const top = Math.max(1, Math.floor(sprite.h * 0.45))
+  const score = new Map<string, number>()
+  let lit = 0
+  let count = 0
+
+  for (let i = 0; i < sprite.px.length; i++) {
+    const ci = CHAR_INDEX.get(sprite.px[i]!)
+    const hex = ci === undefined ? undefined : sprite.colors[ci]
+    if (hex === undefined) continue
+    const rgb = hexRgb(hex)
+    lit += luminance(rgb)
+    count += 1
+    if (Math.floor(i / sprite.w) >= top) continue
+    const max = Math.max(...rgb)
+    const sat = max === 0 ? 0 : (max - Math.min(...rgb)) / max
+    if (max >= 110 && sat >= 0.3) {
+      score.set(hex, (score.get(hex) ?? 0) + sat * (max / 255))
+    }
+  }
+
+  const best = [...score].sort((a, b) => b[1] - a[1])[0]?.[0]
+  const look = { aura: best ?? sprite.aura ?? '#ffffff', isDark: count > 0 && lit / count < 100 }
+  looks.set(sprite, look)
+  return look
+}
+
+// The box every frame of a pack fits in, so the transparent margin around
+// the head is cut off and the head draws as large as the space allows, and
+// changing state never shifts it.
+type Box = { x: number; y: number; w: number; h: number }
+const boxes = new WeakMap<SpritePack, Box>()
+
+function boxOf(pack: SpritePack): Box {
+  const known = boxes.get(pack)
+  if (known !== undefined) return known
+
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const frame of [...Object.values(pack.states), ...pack.levels].flat()) {
+    for (let i = 0; i < frame.px.length; i++) {
+      if (frame.px[i] === '.') continue
+      const [x, y] = [i % frame.w, Math.floor(i / frame.w)]
+      ;[x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)]
+    }
+  }
+
+  const box = x1 < x0 ? { x: 0, y: 0, w: 1, h: 1 } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }
+  boxes.set(pack, box)
+  return box
+}
+
+type Cells = (string | null)[][]
+const grid = (w: number, h: number): Cells => Array.from({ length: h }, () => Array<string | null>(w).fill(null))
+
+function rectRuns(rows: Cells, opacity?: number): string {
   let out = ''
   const opAttr = opacity !== undefined ? ` opacity="${opacity}"` : ''
   for (let y = 0; y < rows.length; y++) {
@@ -145,194 +244,199 @@ function rectRuns(rows: (string | null)[][], ox = 0, oy = 0, opacity?: number): 
     let x = 0
     while (x < row.length) {
       const col = row[x]
-      if (col === null) {
+      if (col === null || col === undefined) {
         x++
         continue
       }
       let end = x + 1
       while (end < row.length && row[end] === col) end++
-      out += `<rect x="${x + ox}" y="${y + oy}" width="${end - x}" height="1" fill="${col}"${opAttr}/>`
+      out += `<rect x="${x}" y="${y}" width="${end - x}" height="1" fill="${col}"${opAttr}/>`
       x = end
     }
   }
   return out
 }
 
-function buildAura(sprite: SpriteFrame, pad: number, frame: number, intense: boolean): string {
-  const bw = sprite.w + pad * 2
-  const bh = sprite.h + pad * 2
-  const solid = Array.from({ length: bh }, () => Array<boolean>(bw).fill(false))
+const dot = (x: number, y: number, fill: string, w = 1, h = 1) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"/>`
 
-  for (let y = 0; y < sprite.h; y++) {
-    for (let x = 0; x < sprite.w; x++) {
-      if (sprite.px[y * sprite.w + x] !== '.') {
-        solid[y + pad]![x + pad] = true
-      }
+// Cells next to the sprite's outline (within `reach`), for the aura and the
+// rim; `solid` marks the sprite's own cells on the board.
+function ring(solid: boolean[][], x: number, y: number, reach: number) {
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      if ((dx !== 0 || dy !== 0) && Math.abs(dx) + Math.abs(dy) <= reach + 1 && solid[y + dy]?.[x + dx]) return true
     }
   }
+  return false
+}
 
-  const inner: (string | null)[][] = Array.from({ length: bh }, () => Array<string | null>(bw).fill(null))
-  const outer: (string | null)[][] = Array.from({ length: bh }, () => Array<string | null>(bw).fill(null))
-  const innerCol = lightenHex(sprite.aura, 0.58)
-  const outerCol = sprite.aura
+// The aura: a bright inner edge, a flickering outer ring and flames licking
+// up from the top. `strength` 0 is a faint flicker, 1 the full aura.
+function drawAura(solid: boolean[][], color: string, frame: number, strength: 0 | 1): string {
+  const bh = solid.length
+  const bw = solid[0]!.length
+  const inner = grid(bw, bh)
+  const outer = grid(bw, bh)
+  const innerCol = lightenHex(color, 0.58)
 
-  const hasNeighbor = (x: number, y: number, r: number) => {
-    for (let dy = -r; dy <= r; dy++) {
-      for (let dx = -r; dx <= r; dx++) {
-        if (dx === 0 && dy === 0) continue
-        if (Math.abs(dx) + Math.abs(dy) > r + 1) continue
-        if (solid[y + dy]?.[x + dx]) return true
-      }
-    }
-    return false
-  }
-
-  for (let y = 1; y < bh - 1; y++) {
-    for (let x = 1; x < bw - 1; x++) {
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
       if (solid[y]![x]) continue
-      if (hasNeighbor(x, y, 1)) {
-        inner[y]![x] = innerCol
-      } else if (hasNeighbor(x, y, 2) && ((x + y + frame) % 2 === 0 || intense)) {
-        outer[y]![x] = outerCol
+      if (ring(solid, x, y, 1)) {
+        if (strength === 1 || (x * 7 + y * 3 + frame) % 3 === 0) inner[y]![x] = innerCol
+      } else if (strength === 1 && ring(solid, x, y, 2) && (x + y + frame) % 3 !== 0) {
+        outer[y]![x] = color
       }
     }
   }
 
-  // Flames rising from the top silhouette
-  for (let x = pad; x < bw - pad; x++) {
-    let topY = -1
-    for (let y = pad; y < bh - pad; y++) {
-      if (solid[y]![x]) {
-        topY = y
-        break
-      }
-    }
-    if (topY > 3 && (x + frame) % 3 === 0) {
-      const flameH = intense ? 3 + ((x + frame) % 2) : 2
-      for (let f = 1; f <= flameH; f++) {
-        const fy = topY - f
-        if (fy >= 0) {
-          outer[fy]![x] = f === 1 ? innerCol : outerCol
+  if (strength === 1) {
+    for (let x = 0; x < bw; x++) {
+      const topY = solid.findIndex(row => row[x])
+      if (topY > 2 && (x + frame) % 3 === 0) {
+        const flame = 2 + ((x * 5 + frame) % 3)
+        for (let f = 1; f <= flame && topY - f >= 0; f++) {
+          outer[topY - f]![x] = f <= 1 ? innerCol : color
         }
       }
     }
   }
 
-  return rectRuns(outer, 0, 0, intense ? 0.78 : 0.6) + rectRuns(inner, 0, 0, 0.9)
+  return rectRuns(outer, 0.75) + rectRuns(inner, strength === 1 ? 0.9 : 0.7)
 }
 
+// A thin light rim around a dark sprite, so dark hair and outlines don't sink
+// into the app's dark background.
+function drawRim(solid: boolean[][]): string {
+  const rim = grid(solid[0]!.length, solid.length)
+  solid.forEach((row, y) => row.forEach((isSolid, x) => {
+    const touches = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => solid[y + dy!]?.[x + dx!] === true)
+    if (!isSolid && touches) rim[y]![x] = '#e9e4f5'
+  }))
+  return rectRuns(rim, 0.55)
+}
+
+// Lightning crackling at the sides, switching sides each frame.
 function drawLightning(bw: number, bh: number, frame: number): string {
-  const c1 = '#e0f7ff'
-  const c2 = '#7dd3fc'
-  const pts: [number, number, string][] =
-    frame % 2 === 0
-      ? [
-          [4, 10, c1], [3, 12, c2], [5, 13, c1], [4, 15, c2],
-          [bw - 5, 16, c1], [bw - 4, 18, c2], [bw - 6, 19, c1], [bw - 5, 21, c2],
-        ]
-      : [
-          [5, 22, c1], [4, 24, c2], [6, 25, c1], [5, 27, c2],
-          [bw - 4, 8, c1], [bw - 5, 10, c2], [bw - 3, 11, c1], [bw - 4, 13, c2],
-        ]
-  return pts
-    .filter(([x, y]) => x >= 0 && x < bw && y >= 0 && y < bh)
-    .map(([x, y, fill]) => `<rect x="${x}" y="${y}" width="1" height="2" fill="${fill}"/>`)
-    .join('')
+  const bolt = (x: number, y: number, flip: number) =>
+    [[0, 0], [1, 1], [0, 2], [1, 3], [0, 4], [1, 5]].map(([dx, dy], i) => dot(x + dx! * flip, y + dy!, i % 2 === 0 ? '#e0f7ff' : '#7dd3fc')).join('')
+  const ys = [Math.round(bh * 0.2), Math.round(bh * 0.45), Math.round(bh * 0.65)]
+  return frame % 2 === 0
+    ? bolt(1, ys[frame % 3]!, 1) + bolt(bw - 2, ys[(frame + 1) % 3]!, -1)
+    : bolt(2, ys[(frame + 2) % 3]!, 1) + bolt(bw - 3, ys[frame % 3]!, -1)
 }
 
 function drawQuestionMark(bw: number, frame: number): string {
-  const ox = bw - 8
-  const oy = 3 + (frame % 2)
-  const y = '#f6b94d'
-  const pts = [
-    [1, 0], [2, 0], [3, 0],
-    [0, 1], [4, 1],
-    [3, 2],
-    [2, 3],
-    [2, 5],
-  ]
-  return pts.map(([dx, dy]) => `<rect x="${ox + dx!}" y="${oy + dy!}" width="1" height="1" fill="${y}"/>`).join('')
+  const [ox, oy] = [bw - 6, 1 + (frame % 2)]
+  return [[1, 0], [2, 0], [3, 0], [0, 1], [4, 1], [3, 2], [2, 3], [2, 5]].map(([dx, dy]) => dot(ox + dx!, oy + dy!, '#f6b94d')).join('')
 }
 
-function drawSweat(bw: number, frame: number): string {
-  const x = bw - 8
-  const y = 14 + (frame % 2)
-  return `<rect x="${x}" y="${y}" width="1" height="1" fill="#e0f7ff"/><rect x="${x}" y="${y + 1}" width="2" height="2" fill="#7dd3fc"/>`
+function drawExclamation(bw: number, frame: number): string {
+  const [ox, oy] = [bw - 4, 1 + (frame === 0 ? 0 : 1)]
+  return dot(ox, oy, '#ff5d5d', 2, 4) + dot(ox, oy + 5, '#ff5d5d', 2, 2)
+}
+
+function drawSweat(bw: number, bh: number, frame: number): string {
+  const [x, y] = [bw - 5, Math.round(bh * 0.3) + (frame % 3)]
+  return dot(x, y, '#e0f7ff') + dot(x, y + 1, '#7dd3fc', 2, 2)
 }
 
 function drawSparkles(bw: number, bh: number, frame: number): string {
-  const y1 = '#f6b94d'
-  const y2 = '#ffffff'
   const stars: [number, number, string][] =
     frame % 2 === 0
-      ? [[6, 7, y1], [bw - 7, 10, y2], [8, bh - 10, y2], [bw - 8, bh - 9, y1]]
-      : [[9, 5, y2], [bw - 9, 7, y1], [5, bh - 12, y1], [bw - 6, bh - 13, y2]]
-  return stars
-    .map(
-      ([cx, cy, fill]) =>
-        `<rect x="${cx - 1}" y="${cy}" width="3" height="1" fill="${fill}"/><rect x="${cx}" y="${cy - 1}" width="1" height="3" fill="${fill}"/>`,
-    )
+      ? [[3, 4, '#f6b94d'], [bw - 4, 7, '#ffffff'], [4, bh - 8, '#ffffff'], [bw - 4, bh - 7, '#f6b94d']]
+      : [[6, 2, '#ffffff'], [bw - 6, 4, '#f6b94d'], [2, bh - 11, '#f6b94d'], [bw - 3, bh - 11, '#ffffff']]
+  return stars.map(([cx, cy, fill]) => dot(cx - 1, cy, fill, 3, 1) + dot(cx, cy - 1, fill, 1, 3)).join('')
+}
+
+// Three dots rising to the top right, lit one after another.
+function drawThought(bw: number, frame: number): string {
+  return [[bw - 9, 6, 1], [bw - 6, 3, 2], [bw - 3, 0, 2]]
+    .map(([x, y, size], i) => dot(x!, y!, i === frame % 3 ? '#c4b5fd' : '#6b6f85', size!, size!))
     .join('')
 }
 
+// Stars circling over the head.
+function drawDizzy(bw: number, top: number, frame: number): string {
+  return [0, 1, 2]
+    .map(i => {
+      const a = ((frame + i * 2) / 6) * Math.PI * 2
+      return dot(Math.round(bw / 2 + Math.cos(a) * bw * 0.3), Math.max(0, Math.round(top + Math.sin(a) * 2)), i === 0 ? '#ffffff' : '#f6b94d', 2, 2)
+    })
+    .join('')
+}
+
+// Motes drawn in from the corners toward the head, like being gathered up.
+function drawGather(bw: number, bh: number, frame: number): string {
+  const t = 1 - (frame % 3) / 3
+  const [cx, cy] = [bw / 2, bh / 2]
+  return [[0, 0], [bw - 1, 0], [0, bh - 1], [bw - 1, bh - 1]]
+    .map(([x, y]) => dot(Math.round(cx + (x! - cx) * t * 0.95), Math.round(cy + (y! - cy) * t * 0.95), '#c4b5fd'))
+    .join('')
+}
+
+// Room around the head for the aura, flames, lightning and marks.
+const PAD = 6
+
+// One frame as an SVG: the pack's sprite for the mood, cropped to the pack's
+// box, moved by the mood's motion, with its aura (or a light rim when it is
+// dark) behind and its marks in front. `agents` is how many subagents run:
+// the working level. Level 1 crackles like level 2.
 export function svgMascot(mood: Mood, index: number, agents = 0, pack: SpritePack = activePack): string {
   const frames = resolveFrames(mood, agents, pack)
-  const sprite = frames[Math.abs(index) % frames.length]!
-  const pad = 6
-  const bw = sprite.w + pad * 2
-  const bh = sprite.h + pad * 2
-  const lvl = levelOf(agents, pack)
+  const sprite = spriteAt(mood, frames, index, pack)
+  const box = boxOf(pack)
+  const bw = box.w + PAD * 2
+  const bh = box.h + PAD * 2
+  const motion = MOTION[mood]
+  const step = Math.abs(index) % motion.frames
+  const dx = motion.dx?.[step] ?? 0
+  const dy = motion.dy?.[step] ?? 0
+  const level = levelOf(agents, pack)
+  const target = pack.levels[level - 1]?.[0] ?? sprite
 
-  // Small jitter / bob per frame
-  let dx = 0
-  let dy = 0
-  if (mood === 'charging') {
-    dx = index % 2 === 0 ? -1 : 1
-    dy = (index >> 1) % 2 === 0 ? 0 : -1
-  } else if (mood === 'working' || mood === 'done') {
-    dy = index % 2 === 0 ? 0 : -1
-  } else if (mood === 'typing') {
-    dx = index % 2 === 0 ? 0 : 1
-  }
-
-  // Sprite pixel rows
-  const spriteRows: (string | null)[][] = []
-  for (let y = 0; y < sprite.h; y++) {
-    const row: (string | null)[] = []
-    for (let x = 0; x < sprite.w; x++) {
-      const ch = sprite.px[y * sprite.w + x]!
-      if (ch === '.') {
-        row.push(null)
-      } else {
-        const ci = CHAR_INDEX.get(ch)
-        row.push(ci !== undefined ? (sprite.colors[ci] ?? null) : null)
+  const cells = grid(bw, bh)
+  const solid = Array.from({ length: bh }, () => Array<boolean>(bw).fill(false))
+  for (let y = 0; y < box.h; y++) {
+    for (let x = 0; x < box.w; x++) {
+      const [sx, sy] = [x + box.x, y + box.y]
+      if (sx >= sprite.w || sy >= sprite.h) continue
+      const ci = CHAR_INDEX.get(sprite.px[sy * sprite.w + sx]!)
+      const fill = ci === undefined ? undefined : sprite.colors[ci]
+      const [bx, by] = [x + PAD + dx, y + PAD + dy]
+      if (fill !== undefined && cells[by]?.[bx] !== undefined) {
+        cells[by]![bx] = fill
+        solid[by]![bx] = true
       }
     }
-    spriteRows.push(row)
   }
 
-  let layers = ''
-  if (mood === 'charging' || mood === 'working') {
-    layers += buildAura(sprite, pad, index, mood === 'charging' || lvl >= 2)
+  const powered = mood === 'working' || mood === 'charging'
+  let behind = ''
+  if (powered) {
+    behind = drawAura(solid, lookOf(target).aura, index, mood === 'charging' && step < 2 ? 0 : 1)
+  } else if (mood === 'typing' || mood === 'compacting') {
+    behind = drawAura(solid, '#ffffff', index, 0)
   }
-  layers += rectRuns(spriteRows, pad + dx, pad + dy)
+  if (lookOf(sprite).isDark && behind === '') {
+    behind = drawRim(solid)
+  }
 
-  if ((mood === 'working' || mood === 'charging') && lvl >= 2) {
-    layers += drawLightning(bw, bh, index)
-  }
-  if (mood === 'typing') {
-    layers += drawSweat(bw, index)
-  }
-  if (mood === 'permission' || mood === 'question') {
-    layers += drawQuestionMark(bw, index)
-  }
-  if (mood === 'done') {
-    layers += drawSparkles(bw, bh, index)
-  }
+  let front = ''
+  if (powered && !(mood === 'charging' && step < 2)) front += drawLightning(bw, bh, index)
+  if (mood === 'typing') front += drawSweat(bw, bh, index)
+  if (mood === 'thinking') front += drawThought(bw, index)
+  if (mood === 'permission' || mood === 'question') front += drawQuestionMark(bw, index)
+  if (mood === 'done') front += drawSparkles(bw, bh, index)
+  if (mood === 'error') front += drawDizzy(bw, PAD - 2, index)
+  if (mood === 'aborted') front += drawExclamation(bw, step) + drawSweat(bw, bh, step)
+  if (mood === 'compacting') front += drawGather(bw, bh, index)
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${MASCOT_WIDTH}" height="${MASCOT_HEIGHT}" viewBox="0 0 ${bw} ${bh}" shape-rendering="crispEdges">` +
-    layers +
+    behind +
+    rectRuns(cells) +
+    front +
     `</svg>`
   )
 }
