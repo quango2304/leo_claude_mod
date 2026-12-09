@@ -69,7 +69,6 @@ let current: Mood = 'idle'
 let frame = 0
 let ticks = 0
 let prevAgents = 0
-let seenCharge = NEVER
 let timer: Timer | null = null
 let draft = ''
 
@@ -106,14 +105,10 @@ async function settle($: EngineInterface) {
     current = next
     ticks = 0
     await update($, mascotMood, () => next)
-  } else if (next === 'charging' && facts.chargeAt !== seenCharge) {
-    // A new charge mid-charge (another agent joining) starts over, flash and all.
-    ticks = 0
   } else {
     ticks += 1
   }
 
-  seenCharge = facts.chargeAt
 
   const count = frameCount(next, prevAgents)
   const nextFrame = Math.floor(ticks / FRAME_TICKS[next]) % count

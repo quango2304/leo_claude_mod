@@ -439,14 +439,6 @@ function drawSparks(solid: boolean[][], color: string, level: number, frame: num
   return out
 }
 
-// The first frame of charging (a turn starting, or another agent joining and
-// lifting the level): the whole figure flashes white inside a white burst.
-const FLASH = '#fffbea'
-
-function drawFlash(solid: boolean[][]): string {
-  return rectRuns(solid.map(row => row.map(isSolid => (isSolid ? FLASH : null))), 0.9)
-}
-
 // Room around the head for the aura, flames, lightning and marks.
 const PAD = 6
 
@@ -454,7 +446,7 @@ const PAD = 6
 // box, moved by the mood's motion, with its aura (or a light rim when it is
 // dark) behind and its marks in front. `agents` is how many subagents run:
 // the working level. Level 1 crackles like level 2; from level 3 sparks rise
-// through the aura; charging opens on a white flash.
+// through the aura.
 export function svgMascot(mood: Mood, index: number, agents = 0, pack: SpritePack = activePack): string {
   const frames = resolveFrames(mood, agents, pack)
   const sprite = spriteAt(mood, frames, index, pack)
@@ -485,11 +477,8 @@ export function svgMascot(mood: Mood, index: number, agents = 0, pack: SpritePac
   }
 
   const powered = mood === 'working' || mood === 'charging'
-  const flashing = mood === 'charging' && step === 0
   let behind = ''
-  if (flashing) {
-    behind = drawAura(solid, '#ffffff', index, 1)
-  } else if (powered) {
+  if (powered) {
     behind = drawAura(solid, lookOf(target).aura, index, mood === 'charging' && step < 2 ? 0 : 1)
   } else if (mood === 'typing' || mood === 'compacting') {
     behind = drawAura(solid, '#ffffff', index, 0)
@@ -498,8 +487,8 @@ export function svgMascot(mood: Mood, index: number, agents = 0, pack: SpritePac
     behind = drawRim(solid)
   }
 
-  let front = flashing ? drawFlash(solid) : ''
-  if (powered && !flashing && level >= SPARK_LEVEL && !(mood === 'charging' && step < 2)) {
+  let front = ''
+  if (powered && level >= SPARK_LEVEL && !(mood === 'charging' && step < 2)) {
     front += drawSparks(solid, lookOf(target).aura, level, index)
   }
   if (powered && !(mood === 'charging' && step < 2)) front += drawLightning(bw, bh, index)

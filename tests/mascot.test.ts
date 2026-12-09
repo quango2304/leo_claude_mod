@@ -135,12 +135,6 @@ test('a dark sprite gets a light rim', () => {
   expect(svgMascot('idle', 0, 0, pack)).toContain('#e9e4f5')
 })
 
-// Charging opens on a white flash, then the aura takes over.
-test('charging starts with a white flash', () => {
-  expect(svgMascot('charging', 0, 0)).toContain('#fffbea')
-  expect(svgMascot('charging', 1, 0)).not.toContain('#fffbea')
-})
-
 // Sparks rise through the aura from level 3 up, not below.
 test('sparks rise from level 3', () => {
   const pack = getSpritePack()
