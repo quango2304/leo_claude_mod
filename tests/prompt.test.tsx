@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { type ApiMessage, deferredToolNames, previewOf, promptOutlineOf, reminderLabel, segmentsOf, wordsLabel } from '../hooks/prompt'
+import { type ApiMessage, deferredToolNames, previewOf, promptOutlineOf, promptTextOf, reminderLabel, segmentsOf, wordsLabel } from '../hooks/prompt'
 import type { PromptNode } from '../types'
 import { fakeEngine, type FakePrompt } from './engine'
 
@@ -202,4 +202,56 @@ test('the Prompt section opens part by part, worked out only while open', async 
   expect((await desktop.find({ type: 'Text', text: '# Doing tasks' }))?.text).toBe('# Doing tasks')
   expect((await desktop.find({ key: 'prompt:msg:0:0:0' }))?.props.label).toBe('Environment')
   await desktop.unmount()
+})
+
+// The copy button beside a part's tokens copies its whole text, read afresh:
+// a section as it is, a reminder in its tags, a message's parts in order.
+test('a part copies its whole text', async ($, on) => {
+  fakeEngine(on, { branch: 'main', worktree: false }, [], PROMPT)
+  const copied: string[] = []
+  const toasts: string[] = []
+  on('ui.copy', (_, e) => {
+    copied.push(e.text)
+
+    return { value: { isCopied: true } as never }
+  })
+  on('ui.toast', (_, e) => {
+    toasts.push(String((e as { text?: string }).text))
+
+    return { value: undefined as never }
+  })
+  on('turn.complete', () => ({ text: '' }))
+  on('agent.list', () => ({ value: [] as never }))
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await $.turn.complete({ answer: 'Done.', durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' })
+  await $.command.run({ command: 'session-details', args: '' } as never)
+
+  // The terminal draws no copy buttons; the desktop one per part.
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await terminal.find({ key: 'copy:system' })).toBeUndefined()
+  await terminal.unmount()
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'copy:system' })
+  expect(copied[0]).toBe(SECTIONS.map(s => s.text).join('\n\n'))
+
+  await ui.press({ key: 'prompt:messages' })
+  await ui.press({ key: 'prompt:msg:first' })
+  await ui.press({ key: 'copy:msg:0:0:0' })
+  expect(copied[1]).toBe('<system-reminder>\n# Environment\nYou have been invoked in the following environment:\n - Platform: darwin\n</system-reminder>')
+  expect(toasts[1]).toMatch(/^Copied Environment \(\d+ tokens\)$/)
+  await ui.unmount()
+})
+
+test('a part\'s text is its own, or its parts\' in order', () => {
+  const source = { sections: SECTIONS, tools: [{ name: 'Bash', mcp: false }], mcpTools: [], categories: [], messages: MESSAGES }
+
+  expect(promptTextOf(source, 'system:memory')).toBe('# Memory\nYou have a persistent memory.')
+  expect(promptTextOf(source, 'tools')).toBe('Bash')
+  expect(promptTextOf(source, 'msg:latest')).toBe('The README is one line.\n\nIt reads "# repo".')
+  expect(promptTextOf(source, 'msg:conversation')!.split('\n')[0]).toBe('[assistant]')
+  expect(promptTextOf(source, 'gone')).toBe(null)
+  // The pane stores no text.
+  expect(promptOutlineOf(source)[0]!.text).toBeUndefined()
+  expect(promptOutlineOf(source)[0]!.children![2]!.text).toBeUndefined()
 })

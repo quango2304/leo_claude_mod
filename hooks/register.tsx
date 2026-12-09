@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { AgentRow, ContextDetail, Git, Limit, Mood, Percent, PromptNode, Usd } from '../types'
 import { listedMcp } from './details'
 import { agentsLabel, registerActivity } from './features/activity'
-import { DETAILS_PANE, isDetailsOpen, openDetails, registerDetails } from './features/details'
+import { copyPromptPart, DETAILS_PANE, isDetailsOpen, openDetails, registerDetails } from './features/details'
 import { branchLabel } from './features/git'
 import { registerMascot } from './features/mascot'
 import { cacheMeter, costColor, costLabel, registerUsage, usageMeters } from './features/usage'
@@ -181,7 +181,7 @@ export const register: Register = on => {
     const detail = await read($, contextDetail)
     const toggle = (keys: string[], key: string) => (keys.includes(key) ? keys.filter(k => k !== key) : [...keys, key])
 
-    return detailsPane($.ui.resolve(e), {
+    return detailsPane($.ui.resolve(e), e.surface, {
       now: await read($, nowMs),
       detail,
       percent: await read($, contextPercent),
@@ -192,6 +192,7 @@ export const register: Register = on => {
       promptOpen: await read($, promptOpen),
       toggleMcp: key => update($, mcpOpen, keys => toggle(keys, key)),
       togglePrompt: key => update($, promptOpen, keys => toggle(keys, key)),
+      copyPrompt: (key, label, surface) => copyPromptPart($, key, label, surface),
     })
   })
 }

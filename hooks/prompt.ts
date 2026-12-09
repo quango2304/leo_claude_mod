@@ -227,17 +227,20 @@ export function messageParts(message: ApiMessage, index: number, toolNames: Read
         const label = segment.reminder ? reminderLabel(segment.text) : tool !== null ? own : wordsLabel(own, segment.text)
         const kind: Kind = segment.reminder ? 'reminder' : tool !== null ? 'result' : message.role === 'user' ? 'prompt' : 'reply'
 
-        parts.push({ key: `${key}:${s}`, label, tokens: estimateTokens(segment.text), ...previewOf(segment.text), kind, group: segment.reminder ? label : own })
+        // A reminder copies as the model reads it, in its tags.
+        const text = segment.reminder ? `<system-reminder>\n${segment.text}\n</system-reminder>` : segment.text
+
+        parts.push({ key: `${key}:${s}`, label, tokens: estimateTokens(segment.text), ...previewOf(segment.text), text, kind, group: segment.reminder ? label : own })
       })
     } else if (block.type === 'tool_use') {
       const input = JSON.stringify(block.input ?? {})
       const name = block.name ?? 'tool'
 
-      parts.push({ key, label: `Call: ${name}`, tokens: estimateTokens(input), ...previewOf(input), kind: 'call', group: name })
+      parts.push({ key, label: `Call: ${name}`, tokens: estimateTokens(input), ...previewOf(input), text: `${name} ${JSON.stringify(block.input ?? {}, null, 2)}`, kind: 'call', group: name })
     } else if (block.type === 'thinking' || block.type === 'redacted_thinking') {
-      parts.push({ key, label: 'Thinking', tokens: estimateTokens(block.thinking ?? ''), kind: 'thinking', group: 'Thinking' })
+      parts.push({ key, label: 'Thinking', tokens: estimateTokens(block.thinking ?? ''), text: block.thinking ?? '', kind: 'thinking', group: 'Thinking' })
     } else {
-      parts.push({ key, label: block.type, tokens: null, kind: 'other', group: block.type })
+      parts.push({ key, label: block.type, tokens: null, text: `[${block.type}]`, kind: 'other', group: block.type })
     }
   })
 
@@ -249,10 +252,11 @@ function sumTokens(nodes: readonly { tokens: number | null }[]) {
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+const joined = (parts: readonly { text?: string }[]) => parts.map(p => p.text ?? '').filter(Boolean).join('\n\n')
 
 // The parts between the first message and the latest, counted by kind: the
 // reminders by their first line, the tool calls by tool.
-function conversationNode(parts: readonly Part[], messages: number): PromptNode {
+function conversationNode(parts: readonly Part[], messages: number, text: string): PromptNode {
   const groups: [Kind, string][] = [
     ['prompt', 'Your messages'],
     ['reply', "Claude's replies"],
@@ -287,19 +291,27 @@ function conversationNode(parts: readonly Part[], messages: number): PromptNode 
       label,
       tokens: sumTokens(ofKind),
       note: `×${ofKind.length}`,
+      text: joined(ofKind),
       ...(split
         ? {
             children: items.map(([group, list]) => {
               const latest = list[list.length - 1]!
 
-              return { key: `conv:${kind}:${group}`, label: group, tokens: sumTokens(list), note: `×${list.length}`, ...(kind === 'reminder' ? { preview: latest.preview, more: latest.more } : {}) }
+              return {
+                key: `conv:${kind}:${group}`,
+                label: group,
+                tokens: sumTokens(list),
+                note: `×${list.length}`,
+                text: joined(list),
+                ...(kind === 'reminder' ? { preview: latest.preview, more: latest.more } : {}),
+              }
             }),
           }
         : {}),
     })
   }
 
-  return { key: 'msg:conversation', label: 'Conversation', tokens: sumTokens(parts), note: plural(messages, 'message'), children }
+  return { key: 'msg:conversation', label: 'Conversation', tokens: sumTokens(parts), note: plural(messages, 'message'), text, children }
 }
 
 function category(categories: PromptSource['categories'], id: string) {
@@ -308,7 +320,37 @@ function category(categories: PromptSource['categories'], id: string) {
 
 const strip = ({ kind: _kind, group: _group, ...node }: Part): PromptNode => node
 
+// The outline as the pane stores it, without the parts' text.
 export function promptOutlineOf(source: PromptSource): PromptNode[] {
+  return outlineWithText(source).map(withoutText)
+}
+
+function withoutText({ text: _text, children, ...node }: PromptNode): PromptNode {
+  return children === undefined ? node : { ...node, children: children.map(withoutText) }
+}
+
+// The whole text of one part, by its key, for the copy button: a section,
+// a reminder, a message, a group's parts in order. Null for a key the
+// request no longer holds.
+export function promptTextOf(source: PromptSource, key: string): string | null {
+  const find = (nodes: readonly PromptNode[]): PromptNode | undefined => {
+    for (const node of nodes) {
+      const found = node.key === key ? node : find(node.children ?? [])
+
+      if (found !== undefined) {
+        return found
+      }
+    }
+
+    return undefined
+  }
+  const textOf = (node: PromptNode): string => node.text ?? (node.children ?? []).map(textOf).filter(Boolean).join('\n\n')
+  const node = find(outlineWithText(source))
+
+  return node === undefined ? null : textOf(node)
+}
+
+function outlineWithText(source: PromptSource): PromptNode[] {
   const { sections, tools, mcpTools, categories, messages } = source
 
   const system: PromptNode = {
@@ -316,12 +358,14 @@ export function promptOutlineOf(source: PromptSource): PromptNode[] {
     label: 'System prompt',
     tokens: sumTokens(sections.map(s => ({ tokens: estimateTokens(s.text) }))),
     note: plural(sections.length, 'section'),
+    text: sections.map(s => s.text).join('\n\n'),
     children: sections.map(s => ({
       key: `system:${s.id}`,
       label: s.id,
       tokens: estimateTokens(s.text),
       ...(s.scope === 'shared' ? { note: 'shared cache' } : {}),
       ...previewOf(s.text),
+      text: s.text,
     })),
   }
 
@@ -330,15 +374,15 @@ export function promptOutlineOf(source: PromptSource): PromptNode[] {
   const inFull = builtIn.filter(name => !deferred.has(name))
   const onDemand = builtIn.filter(name => deferred.has(name))
   const mcpLoaded = mcpTools.filter(t => t.isLoaded).length
-  const leaf = (prefix: string) => (name: string) => ({ key: `${prefix}:${name}`, label: name, tokens: null, ...(loaded.has(name) ? { note: 'loaded' } : {}) })
+  const leaf = (prefix: string) => (name: string) => ({ key: `${prefix}:${name}`, label: name, tokens: null, text: name, ...(loaded.has(name) ? { note: 'loaded' } : {}) })
   const toolGroups: PromptNode[] = [
-    { key: 'tools:full', label: 'Built-in', tokens: category(categories, 'system_tools'), note: plural(inFull.length, 'tool'), children: inFull.map(leaf('tools:full')) },
+    { key: 'tools:full', label: 'Built-in', tokens: category(categories, 'system_tools'), note: plural(inFull.length, 'tool'), text: inFull.join('\n'), children: inFull.map(leaf('tools:full')) },
     ...(onDemand.length === 0
       ? []
-      : [{ key: 'tools:deferred', label: 'Deferred', tokens: null, note: `${plural(onDemand.length, 'tool')} · name only`, children: onDemand.map(leaf('tools:deferred')) }]),
+      : [{ key: 'tools:deferred', label: 'Deferred', tokens: null, note: `${plural(onDemand.length, 'tool')} · name only`, text: onDemand.join('\n'), children: onDemand.map(leaf('tools:deferred')) }]),
     ...(mcpTools.length === 0
       ? []
-      : [{ key: 'tools:mcp', label: 'MCP', tokens: category(categories, 'mcp_tools'), note: `${mcpLoaded} loaded · ${mcpTools.length - mcpLoaded} deferred` }]),
+      : [{ key: 'tools:mcp', label: 'MCP', tokens: category(categories, 'mcp_tools'), note: `${mcpLoaded} loaded · ${mcpTools.length - mcpLoaded} deferred`, text: mcpTools.map(t => t.name).join('\n') }]),
   ]
   const toolsNode: PromptNode = {
     key: 'tools',
@@ -359,11 +403,18 @@ export function promptOutlineOf(source: PromptSource): PromptNode[] {
   }
 
   const parts = messages.map((message, i) => messageParts(message, i, toolNames))
+  // Messages copy in order, each under who wrote it.
+  const transcript = (from: number, to: number) =>
+    messages
+      .slice(from, to)
+      .map((message, i) => `[${message.role}]\n${joined(parts[from + i]!)}`)
+      .join('\n\n')
   const messageNode = (i: number, label: string): PromptNode => ({
     key: `msg:${i === 0 ? 'first' : 'latest'}`,
     label,
     tokens: sumTokens(parts[i]!),
     note: `${messages[i]!.role === 'user' ? 'you' : 'Claude'} · ${plural(parts[i]!.length, 'part')}`,
+    text: joined(parts[i]!),
     children: parts[i]!.map(strip),
   })
   const last = messages.length - 1
@@ -372,9 +423,10 @@ export function promptOutlineOf(source: PromptSource): PromptNode[] {
     label: 'Messages',
     tokens: sumTokens(parts.flat()),
     note: plural(messages.length, 'message'),
+    text: transcript(0, messages.length),
     children: [
       ...(messages.length === 0 ? [] : [messageNode(0, 'First message')]),
-      ...(messages.length > 2 ? [conversationNode(parts.slice(1, last).flat(), last - 1)] : []),
+      ...(messages.length > 2 ? [conversationNode(parts.slice(1, last).flat(), last - 1, transcript(1, last))] : []),
       ...(messages.length > 1 ? [messageNode(last, 'Latest message')] : []),
     ],
   }

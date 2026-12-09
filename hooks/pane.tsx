@@ -22,6 +22,7 @@ export type PaneData = {
   promptOpen: readonly string[]
   toggleMcp: (key: string) => Promise<unknown>
   togglePrompt: (key: string) => Promise<unknown>
+  copyPrompt: (key: string, label: string, surface: RenderSurface) => Promise<unknown>
 }
 
 // Drawn at this width, the pane scales the bar down to its column.
@@ -41,9 +42,11 @@ function statusColor(status: string) {
   return status === 'running' ? 'success' : status === 'failed' || status === 'killed' ? 'error' : status === 'waiting' ? 'warning' : 'inactive'
 }
 
-export function detailsPane(el: Elements[RenderSurface], data: PaneData): RenderElement {
+export function detailsPane(el: Elements[RenderSurface], surface: RenderSurface, data: PaneData): RenderElement {
   const { Box, Button, Text } = el
-  const Svg = 'Svg' in el ? el.Svg : null
+  // Pictures only where the surface draws them: the terminal's table can
+  // answer for an Svg it then leaves out, so the surface decides, not the table.
+  const Svg = surface !== 'terminal' && 'Svg' in el ? el.Svg : null
 
   const header = (title: string, aside: string | null) => (
     <Box key={`head:${title}`} justifyContent="space-between" alignItems="flex-end" gap={2}>
@@ -88,6 +91,20 @@ export function detailsPane(el: Elements[RenderSurface], data: PaneData): Render
     ]
   const share = (fraction: number, color: string, key = 'share') =>
     Svg === null || !(fraction > 0) ? [] : [<Svg key={key} source={svgShare(fraction, color)} alt="" width={SHARE_WIDTH} height={SHARE_HEIGHT} />]
+  // A part's copy button, after its tokens in a slot of its own so the column
+  // holds still: on the desktop it shows while the pointer is on the row (the
+  // row's keyed Box, which the slot must not take over with a key of its own).
+  const copy = (node: PromptNode) =>
+    Svg === null ? [] : [
+      <Box width={2} flexShrink={0} justifyContent="flex-end">
+        <Box display="none" hover={{ display: 'flex' }}>
+          <Button key={`copy:${node.key}`} label="⧉" plain dimColor onPress={press => data.copyPrompt(node.key, node.label, press.surface)}>
+            ⧉
+          </Button>
+        </Box>
+      </Box>,
+    ]
+
   // The open/closed arrow in a slot of its own, so the names after it line up;
   // empty for a row that opens to nothing.
   const arrow = (key: string | null, isOpen: boolean, press: () => unknown) => (
@@ -174,6 +191,7 @@ export function detailsPane(el: Elements[RenderSurface], data: PaneData): Render
       ...note(node.note),
       ...(depth === 0 && node.tokens !== null ? share(node.tokens / largest, PART_COLORS[node.key] ?? MCP_COLOR) : []),
       ...(node.tokens === null ? [] : [tokens(node.tokens, size)]),
+      ...copy(node),
     ]
     const childLargest = Math.max(1, ...(node.children ?? []).map(c => c.tokens ?? 0))
 

@@ -26,8 +26,9 @@ export type AgentRow = { id: string; type: string; model: string | null; doing: 
 // section: a system prompt section, a group of tools, a message, a reminder
 // in one. `tokens` is an estimate (null where none is known), `preview` the
 // first lines of its text and `more` how many lines follow them; `children`
-// are what it opens to.
-export type PromptNode = { key: string; label: string; tokens: number | null; note?: string; preview?: string[]; more?: number; children?: PromptNode[] }
+// are what it opens to. `text`, its whole text, is worked out only for a copy
+// (promptTextOf), never stored.
+export type PromptNode = { key: string; label: string; tokens: number | null; note?: string; preview?: string[]; more?: number; children?: PromptNode[]; text?: string }
 
 export type Limit = { kind: string; percentUsed: number; resetsAt?: string }
 
