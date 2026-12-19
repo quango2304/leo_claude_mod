@@ -13,7 +13,13 @@ const mascotChoice = atom({ plugin: 'leo-mods', key: 'mascot' } as const, { id: 
 
 // The mascots the plugin ships, each but the bundled default as
 // assets/<id>/pack.json; one without its file is left off the list.
-const SHIPPED = [{ id: 'cat', label: 'Ninja cat' }]
+const SHIPPED = [
+  { id: 'cat', label: 'Ninja cat' },
+  { id: 'robot', label: 'Robot' },
+  { id: 'dragon', label: 'Baby dragon' },
+  { id: 'capybara', label: 'Capybara' },
+  { id: 'girl', label: 'Anime girl' },
+]
 
 const TICK_MS = 200
 const TYPING_MS = 500

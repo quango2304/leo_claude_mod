@@ -7,3 +7,8 @@ if git diff --cached --name-only | grep -qE '^(hooks/|scripts/preview\.ts$)'; th
   bun scripts/preview.ts || exit 1
   git add docs/preview.png
 fi
+
+# A shipped mascot must have every frame the default has.
+if git diff --cached --name-only | grep -q '^assets/'; then
+  node scripts/checkPacks.ts || exit 1
+fi
