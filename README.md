@@ -4,9 +4,15 @@ Leo's personal mods for Claude Code (terminal and the desktop app's Code tab), p
 
 ## Features
 
-One clean line of live session info. In the desktop app it sits above the prompt: the git branch over the cost at the left, and a bar for each meter at the right, its name over it in its color and the number inside. Here it is before the first response, mid-session and near the limits in a worktree, in the dark and light themes:
+One clean line of live session info. In the desktop app it sits above the prompt: a mascot and, beside it, the git branch over the cost at the left, and a bar for each meter at the right, its name over it in its color and the number inside. Here it is before the first response, mid-session and near the limits in a worktree, in the dark and light themes:
 
 ![The usage line in the desktop app](docs/preview.png)
+
+### Mascots
+
+The mascot acts out what the session is doing and powers up, through seven levels, as more subagents run. Pick one in the details pane (click the mascot). Each row below is idle, waiting for permission, done and error, then levels 1 to 7:
+
+![The mascots](docs/mascots.png)
 
 In the terminal it's one footer label, with text bars:
 

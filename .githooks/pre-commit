@@ -1,11 +1,11 @@
 #!/bin/sh
-# Keeps docs/preview.png, the README's picture of the desktop line, in step
-# with the drawing code: when a commit touches it, redraw and stage the image.
+# Keeps the README's pictures (docs/preview.png, docs/mascots.png) in step with
+# the drawing code and art: when a commit touches them, redraw and stage the image.
 # Enable once per clone: git config core.hooksPath .githooks
 
-if git diff --cached --name-only | grep -qE '^(hooks/|scripts/preview\.ts$)'; then
+if git diff --cached --name-only | grep -qE '^(hooks/|assets/|scripts/preview\.ts$)'; then
   bun scripts/preview.ts || exit 1
-  git add docs/preview.png
+  git add docs/preview.png docs/mascots.png
 fi
 
 # A shipped mascot must have every frame the default has.

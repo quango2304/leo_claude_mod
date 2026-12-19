@@ -19,4 +19,4 @@ Once a change works (tests pass, `docs/preview.png` redrawn when the drawing cha
 
 - Tests: `claude plugin test .` (`~/.local/bin/claude` when `claude` isn't on the PATH).
 - Typings: `claude plugin validate .`
-- Preview: `bun scripts/preview.ts` redraws `docs/preview.png` (needs Bun and Google Chrome).
+- Preview: `bun scripts/preview.ts` redraws `docs/preview.png` and `docs/mascots.png` (needs Bun and Google Chrome).
