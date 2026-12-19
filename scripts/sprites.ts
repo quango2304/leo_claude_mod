@@ -4,6 +4,7 @@
 // Usage:
 //   node scripts/sprites.ts <png-folder>
 //   node scripts/sprites.ts <png-folder> --ts hooks/defaultSprites.ts
+//   node scripts/sprites.ts assets/<name> --out assets/<name>/pack.json
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -280,7 +281,7 @@ export function buildPack(folder: string): { pack: SpritePack; found: string[]; 
 
 function main() {
   const args = process.argv.slice(2)
-  const folderArg = args.find(a => !a.startsWith('--'))
+  const folderArg = args[0]?.startsWith('--') ? undefined : args[0]
   if (!folderArg) {
     console.error('Usage: node scripts/sprites.ts <png-folder> [--ts <out.ts>]')
     process.exit(1)
@@ -288,6 +289,9 @@ function main() {
   const folder = resolve(folderArg)
   const tsIndex = args.indexOf('--ts')
   const tsOut = tsIndex !== -1 ? args[tsIndex + 1] : undefined
+
+  const outIndex = args.indexOf('--out')
+  const jsonOut = outIndex !== -1 ? args[outIndex + 1] : undefined
 
   const { pack, found, missing } = buildPack(folder)
 
@@ -301,7 +305,7 @@ function main() {
     writeFileSync(outPath, content)
     console.log(`Wrote ${outPath}`)
   } else {
-    const outPath = join(homedir(), '.claude', 'leo-mods', 'sprites.json')
+    const outPath = jsonOut ? resolve(jsonOut) : join(homedir(), '.claude', 'leo-mods', 'sprites.json')
     mkdirSync(dirname(outPath), { recursive: true })
     writeFileSync(outPath, JSON.stringify(pack))
     console.log(`Wrote ${outPath}`)

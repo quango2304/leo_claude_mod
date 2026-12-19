@@ -1,12 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { AgentRow, ContextDetail, Git, Limit, Mood, Percent, PromptNode, Usd } from '../types'
+import type { AgentRow, ContextDetail, Git, Limit, MascotChoice, Mood, Percent, PromptNode, Usd } from '../types'
 import { listedMcp } from './details'
 import { agentsLabel, registerActivity } from './features/activity'
 import { copyPromptPart, DETAILS_PANE, isDetailsOpen, openDetails, registerDetails } from './features/details'
 import { branchLabel } from './features/git'
-import { registerMascot } from './features/mascot'
+import { registerMascot, selectMascot } from './features/mascot'
 import { cacheMeter, costColor, costLabel, registerUsage, usageMeters } from './features/usage'
 import { MASCOT_HEIGHT, MASCOT_WIDTH, moodLabel, svgMascot } from './mascot'
 import { BRANCH_COLOR, branchText, ICON_SIZE, type Meter, meterAlt, meterSize, meterText, PLACEHOLDER_METERS, SUMMARY_GRAY, type Summary, svgBranchMark, svgMeter, textMeter, WORKTREE_COLOR } from './meters'
@@ -23,6 +23,7 @@ const cacheTtlMs = atom({ plugin: 'leo-mods', key: 'cacheTtlMs' } as const, null
 const mascotMood = atom({ plugin: 'leo-mods', key: 'mascotMood' } as const, 'idle' as Mood)
 const mascotFrame = atom({ plugin: 'leo-mods', key: 'mascotFrame' } as const, 0)
 const mascotLevel = atom({ plugin: 'leo-mods', key: 'mascotLevel' } as const, 0)
+const mascotChoice = atom({ plugin: 'leo-mods', key: 'mascot' } as const, { id: 'goku', available: [] } as MascotChoice)
 const nowMs = atom({ plugin: 'leo-mods', key: 'nowMs' } as const, 0)
 const git = atom({ plugin: 'leo-mods', key: 'git' } as const, null as Git)
 const contextDetail = atom({ plugin: 'leo-mods', key: 'contextDetail' } as const, null as ContextDetail)
@@ -34,7 +35,7 @@ const promptOpen = atom({ plugin: 'leo-mods', key: 'promptOpen' } as const, [] a
 
 // The Client over the mascot that catches a click on it. Its height counts in
 // rows of text, and "100%" of its box came out one row on the desktop, a strip
-// along its top: five rows cover the 65px mascot; what hangs below is clipped.
+// along its top: three rows cover the 48px mascot; what hangs below is clipped.
 const MASCOT_HIT = 'mascot-hit'
 const MASCOT_HIT_ROWS = 3
 
@@ -116,6 +117,8 @@ export const register: Register = on => {
     const frame = await read($, mascotFrame)
     const level = await read($, mascotLevel)
     const running = await read($, runningAgents)
+    // Read so that picking another mascot redraws the line.
+    await read($, mascotChoice)
     const branchColor = summary.worktree ? WORKTREE_COLOR : BRANCH_COLOR
 
     return (
@@ -191,6 +194,8 @@ export const register: Register = on => {
       agents: await read($, agents),
       servers: detail === null ? [] : listedMcp(detail.mcp, await read($, connectorNames)),
       mcpOpen: await read($, mcpOpen),
+      mascot: await read($, mascotChoice),
+      pickMascot: id => selectMascot($, id),
       outline: await read($, promptOutline),
       promptOpen: await read($, promptOpen),
       toggleMcp: key => update($, mcpOpen, keys => toggle(keys, key)),

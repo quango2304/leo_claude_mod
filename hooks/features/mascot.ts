@@ -1,13 +1,19 @@
 import { atom, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
-import type { Mood } from '../../types'
-import { FRAME_TICKS, frameCount, isValidSpritePack, levelOf, setSpritePack } from '../mascot'
+import type { MascotChoice, Mood } from '../../types'
+import { FRAME_TICKS, frameCount, isValidSpritePack, levelOf, setSpritePack, type SpritePack } from '../mascot'
 import { DEFAULT_SPRITE_PACK } from '../defaultSprites'
 
 const mascotMood = atom({ plugin: 'leo-mods', key: 'mascotMood' } as const, 'idle' as Mood)
 const mascotFrame = atom({ plugin: 'leo-mods', key: 'mascotFrame' } as const, 0)
 const mascotLevel = atom({ plugin: 'leo-mods', key: 'mascotLevel' } as const, 0)
+
+const mascotChoice = atom({ plugin: 'leo-mods', key: 'mascot' } as const, { id: 'goku', available: [] } as MascotChoice)
+
+// The mascots the plugin ships, each but the bundled default as
+// assets/<id>/pack.json; one without its file is left off the list.
+const SHIPPED = [{ id: 'cat', label: 'Ninja cat' }]
 
 const TICK_MS = 200
 const TYPING_MS = 500
@@ -81,19 +87,42 @@ let prevAgents = 0
 let timer: Timer | null = null
 let draft = ''
 
-export async function loadSprites($: EngineInterface) {
+async function readPack($: EngineInterface, path: string): Promise<SpritePack | null> {
   try {
-    const home = await $.env.get('HOME')
-    if (!home) {
-      setSpritePack(DEFAULT_SPRITE_PACK)
-      return
-    }
-    const raw = await $.fs.read(`${home}/.claude/leo-mods/sprites.json`)
-    const parsed: unknown = JSON.parse(raw)
-    setSpritePack(isValidSpritePack(parsed) ? parsed : DEFAULT_SPRITE_PACK)
+    const parsed: unknown = JSON.parse(await $.fs.read(path))
+
+    return isValidSpritePack(parsed) ? parsed : null
   } catch {
-    setSpritePack(DEFAULT_SPRITE_PACK)
+    return null
   }
+}
+
+// The picked mascot (kept across sessions), else your own pack
+// (~/.claude/leo-mods/sprites.json) when there is one, else the default.
+export async function loadSprites($: EngineInterface) {
+  const home = await $.env.get('HOME')
+  const custom = home ? await readPack($, `${home}/.claude/leo-mods/sprites.json`) : null
+  const packs = new Map<string, { label: string; pack: SpritePack }>([['goku', { label: 'Songoku', pack: DEFAULT_SPRITE_PACK }]])
+
+  for (const { id, label } of SHIPPED) {
+    const pack = await readPack($, `${$.plugin.root}/assets/${id}/pack.json`)
+    if (pack !== null) {
+      packs.set(id, { label, pack })
+    }
+  }
+  if (custom !== null) {
+    packs.set('custom', { label: 'Custom', pack: custom })
+  }
+
+  const stored = await $.store.get('mascot')
+  const id = typeof stored === 'string' && packs.has(stored) ? stored : custom !== null ? 'custom' : 'goku'
+  setSpritePack(packs.get(id)!.pack)
+  await update($, mascotChoice, () => ({ id, available: [...packs].map(([key, { label }]) => ({ id: key, label })) }))
+}
+
+export async function selectMascot($: EngineInterface, id: string) {
+  await $.store.set('mascot', id)
+  await loadSprites($)
 }
 
 async function pollDraft($: EngineInterface) {

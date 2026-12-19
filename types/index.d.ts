@@ -11,6 +11,9 @@ export type Mood =
   | 'aborted'
   | 'compacting'
 
+// The mascot shown, and those there are to pick from.
+export type MascotChoice = { id: string; available: { id: string; label: string }[] }
+
 export type Usd = number | null
 
 export type Percent = number | null
@@ -57,6 +60,7 @@ declare module 'claude-code' {
       mascotMood: Mood
       mascotFrame: number
       mascotLevel: number
+      mascot: MascotChoice
       git: Git
       contextDetail: ContextDetail
       agents: AgentRow[]

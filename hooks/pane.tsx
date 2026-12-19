@@ -1,6 +1,6 @@
 import type { Elements, RenderElement, RenderNode, RenderSurface } from 'claude-code'
 
-import type { AgentRow, ContextDetail, PromptNode } from '../types'
+import type { AgentRow, ContextDetail, MascotChoice, PromptNode } from '../types'
 import { agentStatusText, categoryColor, type ListedMcp, modelLabel, shareLabel, tokensLabel } from './details'
 import { SHARE_HEIGHT, SHARE_WIDTH, svgShare, svgStack } from './meters'
 
@@ -18,6 +18,8 @@ export type PaneData = {
   agents: readonly AgentRow[]
   servers: readonly ListedMcp[]
   mcpOpen: readonly string[]
+  mascot: MascotChoice
+  pickMascot: (id: string) => Promise<unknown>
   outline: readonly PromptNode[] | null
   promptOpen: readonly string[]
   toggleMcp: (key: string) => Promise<unknown>
@@ -292,6 +294,19 @@ export function detailsPane(el: Elements[RenderSurface], surface: RenderSurface,
 
   return (
     <Box flexDirection="column">
+      {surface !== 'terminal' &&
+        data.mascot.available.length > 1 &&
+        section('Mascot', null, [
+          <Box key="mascots" flexDirection="row" flexWrap="wrap" columnGap={2}>
+            {data.mascot.available.map(m => (
+              <Button key={`mascot:${m.id}`} label={`${m.id === data.mascot.id ? '●' : '○'} ${m.label}`} plain onPress={() => data.pickMascot(m.id)}>
+                <Text size="footnote" bold={m.id === data.mascot.id}>
+                  {m.id === data.mascot.id ? '●' : '○'} {m.label}
+                </Text>
+              </Button>
+            ))}
+          </Box>,
+        ])}
       {section('Context', contextAside, detail === null ? [<Text dimColor>No response yet.</Text>] : contextBody(detail))}
       {section(
         'Prompt',
