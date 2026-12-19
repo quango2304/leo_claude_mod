@@ -4,8 +4,8 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 
-// Frames still to be drawn, taken off this list as they arrive.
-const PENDING: Record<string, string[]> = { cat: [1, 2, 3, 4, 5, 6, 7].map(n => `level${n}-b`) }
+// Frames still to be drawn (id -> names), taken off this list as they arrive.
+const PENDING: Record<string, string[]> = {}
 
 const names = (folder: string) => readdirSync(folder).filter(f => f.endsWith('.png')).map(f => f.slice(0, -4))
 const expected = names('assets/goku')
